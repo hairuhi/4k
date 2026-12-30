@@ -121,38 +121,44 @@ def write_startup_log(message):
 write_startup_log("Module import started")
 
 # UI theme
-ctk.set_appearance_mode("Dark")
+ctk.set_appearance_mode("Light")
 ctk.set_default_color_theme("blue")
 if ctk.ThemeManager.theme.get("CTkFont"):
     ctk.ThemeManager.theme["CTkFont"]["family"] = fallback_ui_font_family()
 write_startup_log("CustomTkinter theme configured")
 
 # --- Auto Update Configuration ---
-CURRENT_VERSION = "2.0.0"
+CURRENT_VERSION = "2.1.0"
 GITHUB_REPO_URL = "https://github.com/hairuhi/4k"
 GITHUB_API_RELEASE_URL = "https://api.github.com/repos/hairuhi/4k/releases/latest"
 VERSION_URL = f"{GITHUB_REPO_URL.replace('github.com', 'raw.githubusercontent.com')}/main/version.txt"
 DOWNLOAD_URL = f"{GITHUB_REPO_URL}/releases/download/latest/Py4KDownloader.zip"
 DOWNLOAD_SHA256_URL = f"{DOWNLOAD_URL}.sha256"
 
-# --- Modern Color Palette (Light, Dark) ---
-C_BG = ("#F1F5F9", "#0B1120")
-C_SIDEBAR = ("#FFFFFF", "#111827")
-C_CARD = ("#FFFFFF", "#1E293B")
-C_CARD_ALT = ("#F8FAFC", "#162033")
-C_BORDER = ("#E2E8F0", "#2D3B52")
-C_TEXT = ("#0F172A", "#F8FAFC")
+# --- Sky-Blue Color Palette (Light, Dark) ---
+C_BG = ("#F0F9FF", "#0B1628")
+C_HEADER = ("#FFFFFF", "#0F1E36")
+C_TABBAR = ("#E0F2FE", "#122642")
+C_CARD = ("#FFFFFF", "#15253E")
+C_CARD_ALT = ("#F8FCFF", "#102038")
+C_BORDER = ("#BAE6FD", "#1E3A5F")
+C_TEXT = ("#0F172A", "#F0F9FF")
 C_MUTED = ("#64748B", "#94A3B8")
-C_ACCENT = ("#2563EB", "#3B82F6")
-C_ACCENT_HOVER = ("#1D4ED8", "#2563EB")
-C_SUCCESS = ("#059669", "#10B981")
-C_SUCCESS_HOVER = ("#047857", "#059669")
-C_DANGER = ("#DC2626", "#EF4444")
-C_DANGER_HOVER = ("#B91C1C", "#DC2626")
-C_NEUTRAL = ("#E2E8F0", "#334155")
-C_NEUTRAL_HOVER = ("#CBD5E1", "#475569")
-C_NAV_ACTIVE = ("#DBEAFE", "#1E3A8A")
-C_NAV_TEXT_ACTIVE = ("#1D4ED8", "#93C5FD")
+C_ACCENT = ("#0EA5E9", "#38BDF8")
+C_ACCENT_HOVER = ("#0284C7", "#0EA5E9")
+C_PRIMARY = ("#0284C7", "#0EA5E9")
+C_PRIMARY_HOVER = ("#0369A1", "#0284C7")
+C_SUCCESS = ("#0D9488", "#14B8A6")
+C_SUCCESS_HOVER = ("#0F766E", "#0D9488")
+C_DANGER = ("#E11D48", "#F43F5E")
+C_DANGER_HOVER = ("#BE123C", "#E11D48")
+C_NEUTRAL = ("#E0F2FE", "#1E3A5F")
+C_NEUTRAL_HOVER = ("#BAE6FD", "#2A4B75")
+C_NAV_ACTIVE = ("#0EA5E9", "#0284C7")
+C_NAV_TEXT_ACTIVE = ("#FFFFFF", "#FFFFFF")
+C_NAV_TEXT_INACTIVE = ("#0369A1", "#BAE6FD")
+C_BADGE_BG = ("#E0F2FE", "#0C4A6E")
+C_BADGE_TEXT = ("#0284C7", "#7DD3FC")
 
 
 def _parse_version(version_str):
@@ -365,13 +371,14 @@ class App(ctk.CTk):
         self._write_startup_log(f"UI font configured: {configure_ui_fonts(self)}")
 
         self.config_manager = ConfigManager()
+        self.config_manager.save_config()
         ctk.set_appearance_mode(self.config_manager.get_appearance_mode())
         self.screen_recorder = ScreenRecorder()
         self.download_manager = DownloadManager(max_workers=3)
 
         self.title(f"Py 4K Downloader Ultimate  v{CURRENT_VERSION}")
-        self.geometry("1140x740")
-        self.minsize(960, 640)
+        self.geometry("1080x730")
+        self.minsize(920, 620)
         self.configure(fg_color=C_BG)
 
         self.download_items = []
@@ -381,14 +388,15 @@ class App(ctk.CTk):
         self.active_module = None
         self._update_checking = False
 
-        # Root layout: Row 0 = Header, Row 1 = Body (Sidebar | Main | Queue)
-        self.grid_rowconfigure(1, weight=1)
-        self.grid_columnconfigure(0, weight=0)
-        self.grid_columnconfigure(1, weight=3)
-        self.grid_columnconfigure(2, weight=2)
+        # Root layout: Row 0 = Header, Row 1 = Sky Tab Bar, Row 2 = Body (Main | Queue)
+        self.grid_rowconfigure(0, weight=0)
+        self.grid_rowconfigure(1, weight=0)
+        self.grid_rowconfigure(2, weight=1)
+        self.grid_columnconfigure(0, weight=3)
+        self.grid_columnconfigure(1, weight=2)
 
         self._build_header()
-        self._build_sidebar_and_pages()
+        self._build_top_tabs_and_pages()
         self._build_queue_panel()
 
         self.check_for_update_async(manual=False)
@@ -401,11 +409,11 @@ class App(ctk.CTk):
             self,
             height=60,
             corner_radius=0,
-            fg_color=C_SIDEBAR,
+            fg_color=C_HEADER,
             border_width=1,
             border_color=C_BORDER,
         )
-        header.grid(row=0, column=0, columnspan=3, sticky="ew")
+        header.grid(row=0, column=0, columnspan=2, sticky="ew")
         header.grid_columnconfigure(1, weight=1)
 
         brand = ctk.CTkFrame(header, fg_color="transparent")
@@ -422,8 +430,8 @@ class App(ctk.CTk):
             brand,
             text=f"v{CURRENT_VERSION}",
             font=ui_font(11, "bold"),
-            text_color=C_NAV_TEXT_ACTIVE,
-            fg_color=C_NAV_ACTIVE,
+            text_color=C_BADGE_TEXT,
+            fg_color=C_BADGE_BG,
             corner_radius=6,
             padx=8,
             pady=2,
@@ -502,28 +510,18 @@ class App(ctk.CTk):
         )
         self.settings_btn.pack(side="left", padx=(4, 0))
 
-    def _build_sidebar_and_pages(self):
-        self.sidebar = ctk.CTkScrollableFrame(
+    def _build_top_tabs_and_pages(self):
+        self.tab_bar = ctk.CTkFrame(
             self,
-            width=192,
-            corner_radius=0,
-            fg_color=C_SIDEBAR,
+            fg_color=C_TABBAR,
             border_width=1,
             border_color=C_BORDER,
+            corner_radius=12,
         )
-        self.sidebar.grid(row=1, column=0, sticky="nsew")
-        self.sidebar.grid_columnconfigure(0, weight=1)
-
-        ctk.CTkLabel(
-            self.sidebar,
-            text="다운로드 / 녹화",
-            font=ui_font(11, "bold"),
-            text_color=C_MUTED,
-            anchor="w",
-        ).grid(row=0, column=0, padx=12, pady=(10, 6), sticky="ew")
+        self.tab_bar.grid(row=1, column=0, columnspan=2, padx=16, pady=(12, 4), sticky="ew")
 
         self.content_container = ctk.CTkFrame(self, fg_color="transparent")
-        self.content_container.grid(row=1, column=1, padx=(14, 7), pady=14, sticky="nsew")
+        self.content_container.grid(row=2, column=0, padx=(16, 8), pady=(8, 14), sticky="nsew")
         self.content_container.grid_rowconfigure(0, weight=1)
         self.content_container.grid_columnconfigure(0, weight=1)
 
@@ -540,7 +538,6 @@ class App(ctk.CTk):
             ("ScreenRecorder", "화면 녹화", lambda p: self.setup_screen_recorder_page(p)),
         ]
 
-        row_idx = 1
         first_enabled = None
         for mod_key, label, setup_func in module_defs:
             if not self.config_manager.get_module_status(mod_key):
@@ -549,20 +546,18 @@ class App(ctk.CTk):
                 first_enabled = mod_key
 
             btn = ctk.CTkButton(
-                self.sidebar,
+                self.tab_bar,
                 text=label,
                 height=38,
-                corner_radius=8,
-                anchor="w",
+                corner_radius=9,
                 font=ui_font(13),
                 fg_color="transparent",
-                hover_color=C_NEUTRAL,
-                text_color=C_TEXT,
+                hover_color=C_NEUTRAL_HOVER,
+                text_color=C_NAV_TEXT_INACTIVE,
                 command=lambda k=mod_key: self.select_module(k),
             )
-            btn.grid(row=row_idx, column=0, padx=6, pady=3, sticky="ew")
+            btn.pack(side="left", padx=4, pady=6)
             self.nav_buttons[mod_key] = btn
-            row_idx += 1
 
             page = ctk.CTkScrollableFrame(self.content_container, fg_color="transparent")
             page.grid(row=0, column=0, sticky="nsew")
@@ -582,7 +577,7 @@ class App(ctk.CTk):
             border_color=C_BORDER,
             corner_radius=12,
         )
-        queue_wrapper.grid(row=1, column=2, padx=(7, 14), pady=14, sticky="nsew")
+        queue_wrapper.grid(row=2, column=1, padx=(8, 16), pady=(8, 14), sticky="nsew")
         queue_wrapper.grid_rowconfigure(1, weight=1)
         queue_wrapper.grid_columnconfigure(0, weight=1)
 
@@ -625,9 +620,19 @@ class App(ctk.CTk):
                 page.grid_remove()
         for key, btn in self.nav_buttons.items():
             if key == mod_key:
-                btn.configure(fg_color=C_NAV_ACTIVE, text_color=C_NAV_TEXT_ACTIVE, font=ui_font(13, "bold"))
+                btn.configure(
+                    fg_color=C_NAV_ACTIVE,
+                    hover_color=C_ACCENT_HOVER,
+                    text_color=C_NAV_TEXT_ACTIVE,
+                    font=ui_font(13, "bold"),
+                )
             else:
-                btn.configure(fg_color="transparent", text_color=C_TEXT, font=ui_font(13))
+                btn.configure(
+                    fg_color="transparent",
+                    hover_color=C_NEUTRAL_HOVER,
+                    text_color=C_NAV_TEXT_INACTIVE,
+                    font=ui_font(13),
+                )
         self.active_module = mod_key
 
     def _make_card(self, parent, title=None):
@@ -889,8 +894,8 @@ class App(ctk.CTk):
             height=46,
             corner_radius=10,
             font=ui_font(14, "bold"),
-            fg_color=C_SUCCESS,
-            hover_color=C_SUCCESS_HOVER,
+            fg_color=C_PRIMARY,
+            hover_color=C_PRIMARY_HOVER,
             command=lambda: self.add_download(
                 url_entry,
                 type_var,
@@ -1020,8 +1025,8 @@ class App(ctk.CTk):
             height=46,
             corner_radius=10,
             font=ui_font(14, "bold"),
-            fg_color=C_SUCCESS,
-            hover_color=C_SUCCESS_HOVER,
+            fg_color=C_PRIMARY,
+            hover_color=C_PRIMARY_HOVER,
             command=lambda: self.process_channel_download(
                 url_entry,
                 start_entry,
@@ -1238,8 +1243,8 @@ class App(ctk.CTk):
                 user32 = ctypes.windll.user32
                 user32.ShowWindow(hwnd, 9)
                 user32.SetForegroundWindow(hwnd)
-            width = 1140
-            height = 740
+            width = 1080
+            height = 730
             screen_w = self.winfo_screenwidth()
             screen_h = self.winfo_screenheight()
             x = max((screen_w - width) // 2, 0)
@@ -1777,8 +1782,8 @@ exit /b 1
             height=40,
             corner_radius=8,
             font=ui_font(13, "bold"),
-            fg_color=C_SUCCESS,
-            hover_color=C_SUCCESS_HOVER,
+            fg_color=C_PRIMARY,
+            hover_color=C_PRIMARY_HOVER,
             command=lambda: self.save_settings(toplevel, default_path_entry.get().strip(), theme_var.get()),
         ).pack(fill="x", padx=16, pady=(4, 16))
 

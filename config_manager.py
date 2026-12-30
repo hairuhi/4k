@@ -9,7 +9,7 @@ DEFAULT_CONFIG = {
     "modules": {
         "Video URL": True,
         "YouTube Channel": True,
-        "Udemy": True,
+        "Udemy": False,
         "ScreenRecorder": True,
     },
     "screen_recorder": {
@@ -19,7 +19,8 @@ DEFAULT_CONFIG = {
     },
     "general": {
         "default_save_path": "",
-        "appearance_mode": "Dark",
+        "appearance_mode": "Light",
+        "sky_ui_defaults_v2_1": True,
     },
 }
 
@@ -45,6 +46,10 @@ class ConfigManager:
                         config[key].update(value)
                     else:
                         config[key] = value
+                if not saved_config.get("general", {}).get("sky_ui_defaults_v2_1"):
+                    config["modules"]["Udemy"] = False
+                    config.setdefault("general", {})["appearance_mode"] = "Light"
+                    config["general"]["sky_ui_defaults_v2_1"] = True
                 return config
         except Exception as e:
             print(f"Error loading config: {e}")
@@ -78,7 +83,7 @@ class ConfigManager:
         self.save_config()
 
     def get_appearance_mode(self):
-        return self.config.get("general", {}).get("appearance_mode", "Dark")
+        return self.config.get("general", {}).get("appearance_mode", "Light")
 
     def set_appearance_mode(self, mode):
         self.config.setdefault("general", {})["appearance_mode"] = mode
