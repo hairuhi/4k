@@ -159,6 +159,15 @@ class UiTest(unittest.TestCase):
             recorder.is_recording = False
             self.wait(lambda: not self.window.isVisible())
 
+    def test_recording_command_matches_ffmpeg_version(self):
+        for returncode, expected in ((0, 2), (1, 0)):
+            recorder = main.ScreenRecorder("ffmpeg")
+            with patch("screen_recorder.subprocess.run") as run:
+                run.return_value.returncode = returncode
+                command = recorder._build_recording_command("out.mp4", audio_device="마이크")
+            self.assertEqual(command.count("-thread_queue_size"), expected)
+            self.assertEqual(run.call_count, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

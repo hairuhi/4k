@@ -41,6 +41,7 @@ jobs:
         run: |
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           New-Item -ItemType Directory -Force shots, "$env:APPDATA\Py4KDownloaderWindows" | Out-Null
+          Add-Type 'using System; using System.Runtime.InteropServices; public struct R { public int L, T, Rt, B; } public class W { [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r); }'
           foreach ($sky in 'day', 'night') {
             [IO.File]::WriteAllText("$env:APPDATA\Py4KDownloaderWindows\config.json", "{""general"":{""sky"":""$sky"",""sky_ui_defaults_v2_1"":true}}")
             $app = Start-Process dist\Py4KDownloaderWindows\Py4KDownloaderWindows.exe -PassThru
@@ -49,6 +50,13 @@ jobs:
             $area = [Windows.Forms.Screen]::PrimaryScreen.Bounds
             $image = New-Object Drawing.Bitmap $area.Width, $area.Height
             [Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+            $r = New-Object R
+            [W]::GetWindowRect($app.MainWindowHandle, [ref]$r) | Out-Null
+            "[$sky] 화면 $($area.Width)x$($area.Height), 창 $($r.L),$($r.T) - $($r.Rt),$($r.B)"
+            foreach ($point in @('제목 줄', 0.5, 12), @('하늘 위', 0.3, 60), @('카드', 0.3, 130), @('카드 사이', 0.6135, 400)) {
+              $x = [Math]::Min($area.Width - 1, [Math]::Max(0, [int]($r.L + ($r.Rt - $r.L) * $point[1]))); $y = [Math]::Max(0, $r.T + $point[2])
+              "  $($point[0]): #$($image.GetPixel($x, $y).Name.Substring(2))"
+            }
             $image.Save("$PWD\shots\$sky.png")
             Get-Content "$env:APPDATA\Py4KDownloaderWindows\app_startup.log" -Tail 20
             if ($app.HasExited) { throw "앱이 꺼졌습니다: $($app.ExitCode)" }

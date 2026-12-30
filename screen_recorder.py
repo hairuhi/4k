@@ -23,6 +23,7 @@ class ScreenRecorder:
         self.last_error = None
         self.last_success = False
         self._stop_event = threading.Event()
+        self._queue_options = None
         self._lock = threading.Lock()
 
     def get_audio_devices(self):
@@ -52,10 +53,22 @@ class ScreenRecorder:
                     devices.append(name)
         return devices
 
+    def _input_queue_options(self):
+        # 최신 FFmpeg(9.x)는 입력 앞의 -thread_queue_size 를 오류로 처리한다. 되는 버전에서만 쓴다.
+        if self._queue_options is None:
+            options = ['-thread_queue_size', '1024']
+            try:
+                probe = subprocess.run([self.ffmpeg_path, '-v', 'error', *options, '-f', 'lavfi', '-i', 'color=s=16x16:d=0.1', '-f', 'null', '-'],
+                    stdin=subprocess.DEVNULL, capture_output=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
+                self._queue_options = options if probe.returncode == 0 else []
+            except (OSError, subprocess.TimeoutExpired):
+                self._queue_options = []
+        return self._queue_options
+
     def _build_recording_command(self, output_path, frame_rate=30, audio_device=None):
-        cmd = [self.ffmpeg_path, '-hide_banner', '-y', '-thread_queue_size', '1024', '-f', 'gdigrab', '-framerate', str(frame_rate), '-i', 'desktop']
+        cmd = [self.ffmpeg_path, '-hide_banner', '-y', *self._input_queue_options(), '-f', 'gdigrab', '-framerate', str(frame_rate), '-i', 'desktop']
         if audio_device:
-            cmd += ['-thread_queue_size', '1024', '-f', 'dshow', '-i', f'audio={audio_device}']
+            cmd += [*self._input_queue_options(), '-f', 'dshow', '-i', f'audio={audio_device}']
         cmd += ['-map', '0:v:0']
         if audio_device:
             cmd += ['-map', '1:a:0', '-c:a', 'aac', '-b:a', '192k']
