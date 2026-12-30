@@ -101,6 +101,11 @@ class UiTest(unittest.TestCase):
         self.window.retry_failed_downloads()
         self.wait(lambda: len(self.calls) == 2 and self.window.download_items[0].is_finished)
 
+    def test_error_shows_the_original_cause(self):
+        item = main.DownloadItem("https://example.com")
+        item.set_complete({"success": False, "error": "안내문\n\n(Original: \x1b[0;31mERROR:\x1b[0m [123av] 원인\n둘째 줄)"})
+        self.assertEqual(item.status_label.text(), "오류: ERROR: [123av] 원인")
+
     def test_invalid_input_is_reported(self):
         page = self.page("Video URL")
         page.go.click()

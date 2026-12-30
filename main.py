@@ -183,8 +183,13 @@ class DownloadItem(QWidget):
             self.open_file_btn.setVisible(bool(self.output_path))
         else:
             self.progress_bar.set_tone("Coral")
-            err = (str(result.get("error") or "").splitlines() or ["알 수 없는 오류"])[0]
-            self.status_label.setText(f"오류: {err}")
+            full = str(result.get("error") or "").strip() or "알 수 없는 오류"
+            # 엔진이 붙인 안내문보다 실제 원인을 보여 주고, 전체 글은 마우스를 올리면 보인다
+            original = re.search(r"\(Original: (.*)\)\s*$", full, re.S)
+            err = (original.group(1) if original else full).strip().splitlines()[0]
+            self.status_label.setText(f"오류: {re.sub(chr(27) + r'\[[0-9;]*m', '', err)}")
+            self.status_label.setToolTip(full)
+            self.status_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
     def set_save_path(self, path):
         self.save_path = path

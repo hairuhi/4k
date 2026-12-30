@@ -37,6 +37,16 @@ jobs:
         run: python -m unittest discover -p "test_*.py" -v
       - name: 실행 파일 만들기
         run: python build_windows.py
+      - name: 다운로드 자체 테스트 (소스)
+        if: ${{ !cancelled() }}
+        run: python main.py --download-self-test --report "$PWD\report-source.json"
+      - name: 다운로드 자체 테스트 (실행 파일)
+        if: ${{ !cancelled() }}
+        run: |
+          $app = Start-Process dist\Py4KDownloaderWindows\Py4KDownloaderWindows.exe -ArgumentList '--download-self-test', '--report', "$PWD\report-exe.json" -PassThru
+          if (-not $app.WaitForExit(240000)) { Stop-Process $app; throw '끝나지 않았습니다' }
+          Get-Content report-exe.json -Encoding utf8
+          if ($app.ExitCode) { throw "실패: $($app.ExitCode)" }
       - name: 실행 파일을 켜서 화면 찍기
         run: |
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
