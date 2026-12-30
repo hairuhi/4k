@@ -21,7 +21,7 @@ version = subprocess.check_output([str(node), '--version'], text=True).strip()
 if int(version.lstrip('v').split('.')[0]) < 22:
     raise RuntimeError('Bundled Node.js must be version 22 or newer.')
 PyInstaller.__main__.run([
-    str(source / 'main.py'), '--name=Py4KDownloaderWindows', '--onedir', '--windowed',
+    str(source / 'main.py'), '--name=HaneulSave', '--onedir', '--windowed',
     '--noconfirm', '--clean', f'--workpath={root / "build"}',
     f'--distpath={args.distpath}', f'--specpath={root}',
     f'--add-data={source / "assets"};assets',
@@ -29,7 +29,7 @@ PyInstaller.__main__.run([
     '--collect-all=pyaudiowpatch', '--collect-all=curl_cffi', '--collect-all=yt_dlp', '--collect-all=yt_dlp_ejs',
     '--collect-all=playwright', '--copy-metadata=yt-dlp', '--copy-metadata=yt-dlp-ejs', '--icon=NONE',
 ])
-app = Path(args.distpath) / 'Py4KDownloaderWindows'
+app = Path(args.distpath) / 'HaneulSave'
 for name in ['ffmpeg.exe', 'ffprobe.exe']:
     candidate = next((p for p in (root / name, root.parent / 'dist' / name, shutil.which(name)) if p and Path(p).exists()), None)
     if candidate:

@@ -41,7 +41,7 @@ def run():
     try:
         app_dir = Path(get_app_dir())
         if not (app_dir / 'ffmpeg.exe').exists():
-            app_dir = app_dir.parent / 'dist' / 'Py4KDownloaderWindows'
+            app_dir = app_dir.parent / 'dist' / 'HaneulSave'
         ffmpeg, ffprobe = app_dir / 'ffmpeg.exe', app_dir / 'ffprobe.exe'
         core = DownloaderCore()
         report['runtime'] = core.ydl_opts['js_runtimes']
@@ -52,7 +52,7 @@ def run():
             report['checks'][name] = result.strip()
         assert report['runtime'], 'Missing JavaScript runtime'
 
-        with tempfile.TemporaryDirectory(prefix='py4k-download-check-') as tmp:
+        with tempfile.TemporaryDirectory(prefix='haneul-save-check-') as tmp:
             root = Path(tmp)
             subprocess.run([str(ffmpeg), '-hide_banner', '-loglevel', 'error', '-y',
                             '-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=10',

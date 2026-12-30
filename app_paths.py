@@ -2,6 +2,7 @@ import os
 import platform
 import sys
 
+# 설정·기록 폴더 이름. 앱 이름은 하늘담기로 바뀌었지만, 쓰던 설정이 이어지도록 그대로 둔다.
 APP_NAME = "Py4KDownloaderWindows"
 
 

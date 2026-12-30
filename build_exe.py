@@ -10,7 +10,7 @@ if os.path.exists('dist'):
 
 PyInstaller.__main__.run([
     'main.py',
-    '--name=Py4KDownloader',
+    '--name=HaneulSave',
     '--onefile',
     '--windowed',
     '--noconfirm',

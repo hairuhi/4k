@@ -268,7 +268,7 @@ class DownloaderCore:
             parent_dir = os.path.dirname(current_dir)
             ffmpeg_search_dirs.append(current_dir)
             ffmpeg_search_dirs.append(parent_dir)
-            ffmpeg_search_dirs.append(os.path.join(parent_dir, "dist", "Py4KDownloaderWindows"))
+            ffmpeg_search_dirs.append(os.path.join(parent_dir, "dist", "HaneulSave"))
             ffmpeg_search_dirs.append(os.getcwd())
 
         ffmpeg_found_dir = None

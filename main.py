@@ -89,7 +89,7 @@ CURRENT_VERSION = "2.1.0"
 GITHUB_REPO_URL = "https://github.com/hairuhi/4k"
 GITHUB_API_RELEASE_URL = "https://api.github.com/repos/hairuhi/4k/releases/latest"
 VERSION_URL = f"{GITHUB_REPO_URL.replace('github.com', 'raw.githubusercontent.com')}/main/version.txt"
-DOWNLOAD_URL = f"{GITHUB_REPO_URL}/releases/download/latest/Py4KDownloader.zip"
+DOWNLOAD_URL = f"{GITHUB_REPO_URL}/releases/download/latest/HaneulSave.zip"
 DOWNLOAD_SHA256_URL = f"{DOWNLOAD_URL}.sha256"
 
 MODULES = [
@@ -349,7 +349,7 @@ class App(SkyWidget):
         self.screen_recorder = ScreenRecorder()
         self.download_manager = DownloadManager(max_workers=3)
 
-        self.setWindowTitle("Py 4K Downloader")
+        self.setWindowTitle("하늘담기")
         self.resize(1160, 780)
         self.setMinimumSize(980, 620)
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
@@ -932,7 +932,7 @@ class App(SkyWidget):
 
             target_exe = os.path.abspath(sys.executable)
             target_dir = get_app_dir()
-            new_zip = os.path.join(target_dir, "Update_Py4KDownloader.zip")
+            new_zip = os.path.join(target_dir, "Update_HaneulSave.zip")
             updater_bat = os.path.join(target_dir, "updater.bat")
 
             response = requests.get(zip_url, stream=True, timeout=30)
@@ -1208,7 +1208,7 @@ if __name__ == "__main__":
             import ctypes
 
             # 작업 표시줄에 Python 대신 이 앱의 아이콘으로 보이게 한다
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Py4KDownloader")
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("HaneulSave")
         application = create_application()
         window = App()
         window.show()

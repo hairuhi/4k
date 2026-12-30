@@ -43,7 +43,7 @@ jobs:
       - name: 다운로드 자체 테스트 (실행 파일)
         if: ${{ !cancelled() }}
         run: |
-          $app = Start-Process dist\Py4KDownloaderWindows\Py4KDownloaderWindows.exe -ArgumentList '--download-self-test', '--report', "$PWD\report-exe.json" -PassThru
+          $app = Start-Process dist\HaneulSave\HaneulSave.exe -ArgumentList '--download-self-test', '--report', "$PWD\report-exe.json" -PassThru
           if (-not $app.WaitForExit(240000)) { Stop-Process $app; throw '끝나지 않았습니다' }
           Get-Content report-exe.json -Encoding utf8
           if ($app.ExitCode) { throw "실패: $($app.ExitCode)" }
@@ -54,7 +54,7 @@ jobs:
           Add-Type 'using System; using System.Runtime.InteropServices; public struct R { public int L, T, Rt, B; } public class W { [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r); }'
           foreach ($sky in 'day', 'night') {
             [IO.File]::WriteAllText("$env:APPDATA\Py4KDownloaderWindows\config.json", "{""general"":{""sky"":""$sky"",""sky_ui_defaults_v2_1"":true}}")
-            $app = Start-Process dist\Py4KDownloaderWindows\Py4KDownloaderWindows.exe -PassThru
+            $app = Start-Process dist\HaneulSave\HaneulSave.exe -PassThru
             Start-Sleep 20
             $app.Refresh()
             $area = [Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -71,7 +71,7 @@ jobs:
             Get-Content "$env:APPDATA\Py4KDownloaderWindows\app_startup.log" -Tail 20
             if ($app.HasExited) { throw "앱이 꺼졌습니다: $($app.ExitCode)" }
             "창 제목: $($app.MainWindowTitle)"
-            if ($app.MainWindowTitle -ne 'Py 4K Downloader') { throw '앱 창이 뜨지 않았습니다' }
+            if ($app.MainWindowTitle -ne '하늘담기') { throw '앱 창이 뜨지 않았습니다' }
             Stop-Process $app
           }
           "{0:N0} MB" -f ((Get-ChildItem dist -Recurse | Measure-Object Length -Sum).Sum / 1MB)
@@ -82,8 +82,8 @@ jobs:
           path: shots
       - uses: actions/upload-artifact@v4
         with:
-          name: Py4KDownloaderWindows
-          path: dist/Py4KDownloaderWindows
+          name: HaneulSave
+          path: dist/HaneulSave
           retention-days: 14
       - name: 화면 녹화 (소리 없이)
         if: ${{ !cancelled() }}
