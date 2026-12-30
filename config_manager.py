@@ -1,25 +1,28 @@
+import copy
 import json
 import os
+from app_paths import get_config_path, get_default_download_dir
 
-CONFIG_FILE = "config.json"
+CONFIG_FILE = get_config_path()
 
 DEFAULT_CONFIG = {
     "modules": {
-        "YouTube": True,
+        "Video URL": True,
         "YouTube Channel": True,
-        "FC2": True,
-        "Pornhub": True,
-        "OnlyFans": True,
-        "XFans": True,
-        "Supjav": True,
         "Udemy": True,
-        "ScreenRecorder": True
+        "ScreenRecorder": True,
     },
     "screen_recorder": {
-        "audio_enabled": False,
-        "frame_rate": 30
-    }
+        "audio_enabled": True,
+        "frame_rate": 30,
+        "audio_device": "",
+    },
+    "general": {
+        "default_save_path": "",
+        "appearance_mode": "Dark",
+    },
 }
+
 
 class ConfigManager:
     def __init__(self):
@@ -27,29 +30,30 @@ class ConfigManager:
 
     def load_config(self):
         if not os.path.exists(CONFIG_FILE):
-            return DEFAULT_CONFIG
-        
+            return copy.deepcopy(DEFAULT_CONFIG)
+
         try:
-            with open(CONFIG_FILE, 'r', encoding='utf-8') as f:
+            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
                 saved_config = json.load(f)
-                # Merge with default to ensure all keys exist
-                config = DEFAULT_CONFIG.copy()
-                # Recursive update nicely would be better but simple update for now
-                # basic checking for missing keys
+                config = copy.deepcopy(DEFAULT_CONFIG)
                 for key, value in saved_config.items():
-                   if key in config and isinstance(value, dict):
-                       config[key].update(value)
-                   else:
-                       config[key] = value
+                    if key == "modules" and isinstance(value, dict):
+                        for mod_key, mod_val in value.items():
+                            if mod_key in config["modules"]:
+                                config["modules"][mod_key] = bool(mod_val)
+                    elif key in config and isinstance(value, dict):
+                        config[key].update(value)
+                    else:
+                        config[key] = value
                 return config
         except Exception as e:
             print(f"Error loading config: {e}")
-            return DEFAULT_CONFIG
+            return copy.deepcopy(DEFAULT_CONFIG)
 
     def save_config(self):
         try:
-            with open(CONFIG_FILE, 'w', encoding='utf-8') as f:
-                json.dump(self.config, f, indent=4)
+            with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+                json.dump(self.config, f, indent=4, ensure_ascii=False)
         except Exception as e:
             print(f"Error saving config: {e}")
 
@@ -61,4 +65,21 @@ class ConfigManager:
         self.save_config()
 
     def get_screen_recorder_config(self):
-        return self.config.get("screen_recorder", DEFAULT_CONFIG["screen_recorder"])
+        return self.config.setdefault(
+            "screen_recorder", copy.deepcopy(DEFAULT_CONFIG["screen_recorder"])
+        )
+
+    def get_default_save_path(self):
+        saved = self.config.get("general", {}).get("default_save_path", "")
+        return saved if saved else get_default_download_dir()
+
+    def set_default_save_path(self, path):
+        self.config.setdefault("general", {})["default_save_path"] = path
+        self.save_config()
+
+    def get_appearance_mode(self):
+        return self.config.get("general", {}).get("appearance_mode", "Dark")
+
+    def set_appearance_mode(self, mode):
+        self.config.setdefault("general", {})["appearance_mode"] = mode
+        self.save_config()

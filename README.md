@@ -1,29 +1,42 @@
-# Py4KDownloader
+# Py 4K Downloader (v2.0.0)
 
-A Python-based 4K video downloader with GUI.
+Windows용 통합 동영상 다운로드 및 화면/시스템 오디오 녹화 프로그램입니다.
 
-## Prerequisities
+## 주요 기능
 
-This application requires [FFmpeg](https://ffmpeg.org/) to be installed and available in the system path or placed in the application directory.
+- **동영상 주소 다운로드 (통합 탭)**: YouTube, X(Twitter), Instagram, TikTok, 강의 사이트 등 다양한 URL을 붙여넣어 MP4(영상) / MP3(오디오)로 다운로드
+- **채널 / 재생목록 일괄 다운로드**: 시작 번호와 개수를 지정해 일괄 대기열 추가
+- **Udemy 지원**: 브라우저 쿠키 또는 `cookies.txt` 파일 찾아보기 지원
+- **화면 녹화 + 시스템 오디오 (WASAPI 루프백)**: 별도 가상 오디오 장치(스테레오 믹스) 없이 컴퓨터 재생 소리 자동 캡처
+- **Windows 안전 파일명 처리**: 긴 제목과 특수문자(`?`, `:`, `*`, `"` 등)를 자동 정리해 260자 경로 초과 오류 방지
+- **모던 UI & 편의 기능**:
+  - 사이드바 + 카드형 레이아웃, 다크 / 라이트 테마 전환
+  - 모든 저장 폴더 / `cookies.txt` 경로에 **폴더 찾아보기 / 파일 찾아보기 / 열기** 버튼 제공
+  - 상단 **업데이트 확인** 버튼으로 GitHub(`version.txt` 및 최신 Release) 버전 비교 및 업데이트
 
-### How to set up FFmpeg
+## 요구 사항
 
-1.  Download FFmpeg from [https://ffmpeg.org/download.html](https://ffmpeg.org/download.html).
-2.  Extract the downloaded archive.
-3.  Copy `ffmpeg.exe` and `ffprobe.exe` from the `bin` folder.
-4.  Paste them into the same folder as this application (or `dist/` folder if running from executable).
+- Python 3.12+ (소스 실행 시)
+- `ffmpeg.exe`, `ffprobe.exe` (앱 폴더 또는 시스템 `PATH`)
+- Node.js 22+ (YouTube EJS 런타임용)
 
-## Installation
+## 설치 및 실행
 
-1.  Clone this repository.
-2.  Install dependencies:
-    ```bash
-    pip install -r requirements.txt
-    ```
-
-## Usage
-
-Run the main script:
 ```bash
+pip install -r requirements.txt
 python main.py
+```
+
+## Windows 실행 파일 빌드
+
+```bash
+pip install pyinstaller
+python build_windows.py
+```
+
+## 테스트
+
+```bash
+python -m unittest discover -p "test_*.py" -v
+python download_self_test.py --youtube
 ```

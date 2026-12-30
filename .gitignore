@@ -3,6 +3,13 @@ build/
 dist/
 *.spec
 venv/
+.venv/
+.venv*/
 .env
 downloads/
+runtime/
 *.exe
+cookies.txt
+*.mp4
+*.wav
+*.log

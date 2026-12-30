@@ -1,131 +1,193 @@
-import subprocess
-import threading
+"""Windows desktop recorder with graceful FFmpeg shutdown and validated output."""
+import json
 import os
+from pathlib import Path
 import re
-import signal
+import shutil
+import subprocess
+import sys
+import threading
 import time
+import tempfile
+from system_audio import LoopbackCapture, get_system_audio_devices, is_system_audio
+
 
 class ScreenRecorder:
-    def __init__(self, ffmpeg_path="ffmpeg.exe"):
-        self.ffmpeg_path = ffmpeg_path
+    def __init__(self, ffmpeg_path=None):
+        base = Path(sys.executable if getattr(sys, 'frozen', False) else __file__).resolve().parent
+        self.ffmpeg_path = str(ffmpeg_path or (base / 'ffmpeg.exe' if (base / 'ffmpeg.exe').exists() else shutil.which('ffmpeg') or 'ffmpeg.exe'))
         self.process = None
+        self.thread = None
         self.is_recording = False
+        self.last_output_path = None
+        self.last_error = None
+        self.last_success = False
         self._stop_event = threading.Event()
+        self._lock = threading.Lock()
 
     def get_audio_devices(self):
-        """
-        Parses ffmpeg -list_devices true -f dshow -i dummy output to find audio devices.
-        """
-        cmd = [self.ffmpeg_path, "-list_devices", "true", "-f", "dshow", "-i", "dummy"]
         try:
-            # ffmpeg prints device list to stderr
-            result = subprocess.run(cmd, stderr=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding='utf-8', errors='replace')
-            output = result.stderr
-            
-            devices = []
-            # Regex to find devices. 
-            # Pattern looks like:  [dshow @ ...]  "Microphone (Realtek Audio)"
-            # followed by: [dshow @ ...]     Alternative name "@device_cm_{...}"
-            
-            # Simple parsing: look for lines with "DirectShow audio devices" and then grab quoted names until "DirectShow video devices" or end
-            
-            in_audio_section = False
-            for line in output.splitlines():
-                if "DirectShow audio devices" in line:
-                    in_audio_section = True
-                    continue
-                if "DirectShow video devices" in line:
-                    in_audio_section = False
-                    continue
-                
-                if in_audio_section:
-                    match = re.search(r'\"([^\"]+)\"', line)
-                    if match:
-                        device_name = match.group(1)
-                        # Avoid duplicates or alternative names if possible (often appear as duplicates on separate lines)
-                        if device_name not in devices and not device_name.startswith("@device_"):
-                            devices.append(device_name)
-            return devices
-        except Exception as e:
-            print(f"Error listing audio devices: {e}")
-            return []
+            system_devices = get_system_audio_devices()
+        except Exception:
+            system_devices = []
+        try:
+            result = subprocess.run([self.ffmpeg_path, '-hide_banner', '-list_devices', 'true', '-f', 'dshow', '-i', 'dummy'], capture_output=True, encoding='utf-8', errors='replace', timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
+            return system_devices + self.parse_audio_devices(result.stderr)
+        except (OSError, subprocess.TimeoutExpired):
+            return system_devices
 
-    def start_recording(self, output_path, resolution="1920x1080", frame_rate=30, audio_device=None):
-        if self.is_recording:
-            return False
+    @staticmethod
+    def parse_audio_devices(output):
+        devices = []
+        audio_section = False
+        for line in output.splitlines():
+            if 'DirectShow audio devices' in line:
+                audio_section = True
+            elif 'DirectShow video devices' in line:
+                audio_section = False
+            match = re.search(r'"([^"]+)"', line)
+            if match and ('(audio)' in line or audio_section):
+                name = match.group(1)
+                if not name.startswith('@device_') and 'Alternative name' not in line and name not in devices:
+                    devices.append(name)
+        return devices
 
-        self._stop_event.clear()
-        
-        # Build command
-        # ffmpeg -f gdigrab -framerate 30 -i desktop -c:v libx264 -preset ultrafast -pix_fmt yuv420p output.mp4
-        
-        # Scaling if necessary? for now let's just record desktop full size or use a specific region?
-        # User said "screen capture", implying full screen usually.
-        # -video_size can be used if we want to secure a specific resolution, but gdigrab 'desktop' grabs full screen.
-        
-        cmd = [
-            self.ffmpeg_path,
-            "-f", "gdigrab",
-            "-framerate", str(frame_rate),
-            "-i", "desktop",
-            "-c:v", "libx264",
-            "-preset", "ultrafast",
-            "-pix_fmt", "yuv420p",
-            "-y" # overwrite
-        ]
-
+    def _build_recording_command(self, output_path, frame_rate=30, audio_device=None):
+        cmd = [self.ffmpeg_path, '-hide_banner', '-y', '-thread_queue_size', '1024', '-f', 'gdigrab', '-framerate', str(frame_rate), '-i', 'desktop']
         if audio_device:
-            # -f dshow -i audio="name"
-            cmd.extend(["-f", "dshow", "-i", f"audio={audio_device}"])
-            # simple aac encoding
-            cmd.extend(["-c:a", "aac"])
+            cmd += ['-thread_queue_size', '1024', '-f', 'dshow', '-i', f'audio={audio_device}']
+        cmd += ['-map', '0:v:0']
+        if audio_device:
+            cmd += ['-map', '1:a:0', '-c:a', 'aac', '-b:a', '192k']
+        cmd += ['-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(output_path)]
+        return cmd
 
-        cmd.append(output_path)
+    def _merge_system_audio(self, video, audio, output, offset, log_path):
+        cmd = [self.ffmpeg_path, '-hide_banner', '-y', '-i', video]
+        if offset >= 0:
+            cmd += ['-ss', str(offset)]
+        cmd += ['-i', audio]
+        audio_filter = 'apad'
+        if offset < 0:
+            audio_filter = f'adelay={round(-offset * 1000)}:all=1,apad'
+        cmd += ['-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-af', audio_filter,
+                '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', str(output)]
+        with open(log_path, 'a', encoding='utf-8') as merge_log:
+            merge_log.write(f'\nAudio offset: {offset:.6f} seconds\n')
+            merge_log.flush()
+            result = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=merge_log, timeout=600, creationflags=subprocess.CREATE_NO_WINDOW)
+        if result.returncode:
+            raise RuntimeError(f'Could not combine video and system audio. See {log_path}')
 
-        def run_ffmpeg():
+    def _validate_output(self, require_audio=False):
+        probe = Path(self.ffmpeg_path).with_name('ffprobe.exe')
+        result = subprocess.run([str(probe), '-v', 'error', '-show_streams', '-show_format', '-of', 'json', self.last_output_path], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+        data = json.loads(result.stdout) if result.returncode == 0 else {}
+        kinds = {s.get('codec_type') for s in data.get('streams', [])}
+        return float(data.get('format', {}).get('duration', 0)) > 0 and 'video' in kinds and (not require_audio or 'audio' in kinds)
+
+    def start_recording(self, output_path, resolution='1920x1080', frame_rate=30, audio_device=None, log_callback=None):
+        with self._lock:
+            if self.is_recording:
+                return False
             self.is_recording = True
-            # Creationflags to hide console window on Windows
-            startupinfo = subprocess.STARTUPINFO()
-            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-            
-            try:
-                self.process = subprocess.Popen(
-                    cmd, 
-                    stdin=subprocess.PIPE, 
-                    stdout=subprocess.PIPE, 
-                    stderr=subprocess.PIPE,
-                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
-                )
-                
-                # Wait until stop needed
-                while not self._stop_event.is_set():
-                    if self.process.poll() is not None:
-                         # Process exited unexpectedly
-                         break
-                    time.sleep(0.5)
-                
-                # Stop recording
-                if self.process.poll() is None:
-                    # Send 'q' to stop gracefully
-                    try:
-                        self.process.communicate(input=b'q', timeout=5)
-                    except subprocess.TimeoutError:
-                        self.process.kill()
-                
-            except Exception as e:
-                print(f"Recording error: {e}")
-            finally:
-                self.is_recording = False
-                self.process = None
+            self.last_output_path = str(output_path)
+            self.last_error = None
+            self.last_success = False
+            self._stop_event.clear()
 
-        self.thread = threading.Thread(target=run_ffmpeg, daemon=True)
+        def log(message):
+            if log_callback:
+                try:
+                    log_callback(message)
+                except Exception:
+                    pass
+
+        def run():
+            loopback = None
+            temporary_dir = None
+            from app_paths import get_data_dir
+            log_path = Path(get_data_dir()) / 'ffmpeg_recorder.log'
+            try:
+                Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+                recording_path = output_path
+                if is_system_audio(audio_device):
+                    temporary_dir = Path(tempfile.mkdtemp(prefix="recording_", dir=str(Path(output_path).parent)))
+                    recording_path = str(temporary_dir / 'video.mp4')
+                    loopback = LoopbackCapture(temporary_dir / 'system_audio.wav', audio_device)
+                    loopback.start()
+                    log(f'System audio: {loopback.device_name}')
+                cmd = self._build_recording_command(recording_path, frame_rate, None if loopback else audio_device)
+                with log_path.open('w', encoding='utf-8') as error_log:
+                    error_log.write(f'Command: {subprocess.list2cmdline(cmd)}\n')
+                    error_log.flush()
+                    self.process = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=error_log, creationflags=subprocess.CREATE_NO_WINDOW)
+                    log('Screen recording started.')
+                    while self.process.poll() is None and not self._stop_event.wait(0.2):
+                        if loopback and loopback.error:
+                            self.last_error = loopback.error
+                            break
+                    if self.process.poll() is None:
+                        try:
+                            self.process.stdin.write(b'q\n')
+                            self.process.stdin.flush()
+                            self.process.wait(timeout=30)
+                        except (OSError, subprocess.TimeoutExpired) as exc:
+                            self.last_error = f'FFmpeg could not finish saving: {exc}'
+                            self.process.kill()
+                            self.process.wait(timeout=10)
+                    if self.process.returncode != 0:
+                        self.last_error = f'FFmpeg exited with code {self.process.returncode}. See {log_path}'
+                if loopback:
+                    loopback.stop()
+                    if loopback.error:
+                        self.last_error = loopback.error
+                    if self.last_error is None:
+                        log('Saving video with system audio...')
+                        details = log_path.read_text(encoding='utf-8', errors='replace')
+                        match = re.search(r'Duration: N/A, start: ([0-9.]+)', details)
+                        if not match:
+                            raise RuntimeError('Could not determine screen/audio timing. Temporary files are preserved.')
+                        offset = float(match.group(1)) - loopback.started_at
+                        self._merge_system_audio(recording_path, loopback.path, output_path, offset, log_path)
+                if self.last_error is None:
+                    if self._validate_output(require_audio=bool(audio_device)):
+                        self.last_success = True
+                    else:
+                        self.last_error = f'The recording file is not playable. See {log_path}'
+            except Exception as exc:
+                self.last_error = str(exc)
+            finally:
+                if loopback:
+                    try:
+                        loopback.stop()
+                    except Exception as exc:
+                        self.last_success = False
+                        self.last_error = str(exc)
+                if temporary_dir and self.last_success:
+                    try:
+                        (temporary_dir / 'video.mp4').unlink(missing_ok=True)
+                        (temporary_dir / 'system_audio.wav').unlink(missing_ok=True)
+                        temporary_dir.rmdir()
+                    except OSError:
+                        log(f'Temporary files remain in {temporary_dir}')
+                if self.process:
+                    if self.process.poll() is None:
+                        self.process.kill()
+                        self.process.wait()
+                    if self.process.stdin:
+                        self.process.stdin.close()
+                self.process = None
+                log(f'Recording saved: {output_path}' if self.last_success else f'Recording failed: {self.last_error}')
+                self.is_recording = False
+
+        self.thread = threading.Thread(target=run, daemon=True)
         self.thread.start()
         return True
 
     def stop_recording(self):
-        if self.is_recording:
-            self._stop_event.set()
-            # Wait for thread to join? or just let it finish
-            # Better to wait a bit to ensure file is finalized
-            return True
-        return False
+        if not self.is_recording:
+            return False
+        self._stop_event.set()
+        return True

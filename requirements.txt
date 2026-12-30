@@ -1,7 +1,11 @@
-fastapi
-uvicorn
-jinja2
-python-multipart
-yt-dlp>=2024.01.0
+yt-dlp
+yt-dlp-ejs
+customtkinter
+PyAudioWPatch
+curl_cffi
+playwright
 requests
-curl-cffi
+pillow
+mutagen
+brotli
+pycryptodomex
