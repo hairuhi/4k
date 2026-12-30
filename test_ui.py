@@ -15,7 +15,7 @@ if importlib.util.find_spec("pyaudiowpatch") is None:  # Windows 전용 라이�
 if not hasattr(subprocess, "CREATE_NO_WINDOW"):
     subprocess.CREATE_NO_WINDOW = 0
 
-from PySide6.QtTest import QTest
+from PySide6.QtCore import QEventLoop, QTimer
 
 import config_manager
 import look
@@ -65,7 +65,10 @@ class UiTest(unittest.TestCase):
         for _ in range(250):
             if condition():
                 return
-            QTest.qWait(20)
+            # QTest.qWait 는 다른 스레드를 멈춰 세우므로 앱과 같은 이벤트 루프로 기다린다
+            loop = QEventLoop()
+            QTimer.singleShot(20, loop.quit)
+            loop.exec()
         self.fail("5초 안에 끝나지 않았습니다.")
 
     def test_download_options_and_completion(self):
