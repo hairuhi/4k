@@ -35,19 +35,6 @@ jobs:
           .\ffmpeg.exe -version | Select-Object -First 1
       - name: 자동 테스트
         run: python -m unittest discover -p "test_*.py" -v
-      - name: 화면 녹화 (소리 없이)
-        shell: python
-        run: |
-          import os, sys, time
-          sys.path.insert(0, os.getcwd())
-          from screen_recorder import ScreenRecorder
-          recorder = ScreenRecorder()
-          assert recorder.start_recording(os.path.abspath("record_test.mp4"))
-          time.sleep(4)
-          recorder.stop_recording()
-          recorder.thread.join(60)
-          assert recorder.last_success, recorder.last_error
-          print("saved", os.path.getsize("record_test.mp4"))
       - name: 실행 파일 만들기
         run: python build_windows.py
       - name: 실행 파일을 켜서 화면 찍기
@@ -80,3 +67,19 @@ jobs:
           name: Py4KDownloaderWindows
           path: dist/Py4KDownloaderWindows
           retention-days: 14
+      - name: 화면 녹화 (소리 없이)
+        if: ${{ !cancelled() }}
+        shell: python
+        run: |
+          import os, sys, time
+          sys.path.insert(0, os.getcwd())
+          from screen_recorder import ScreenRecorder
+          recorder = ScreenRecorder()
+          assert recorder.start_recording(os.path.abspath("record_test.mp4"))
+          time.sleep(4)
+          recorder.stop_recording()
+          recorder.thread.join(60)
+          from app_paths import get_data_dir
+          print(open(os.path.join(get_data_dir(), "ffmpeg_recorder.log"), encoding="utf-8", errors="replace").read()[-6000:])
+          assert recorder.last_success, recorder.last_error
+          print("saved", os.path.getsize("record_test.mp4"))
