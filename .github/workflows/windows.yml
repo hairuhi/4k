@@ -1,0 +1,82 @@
+name: Windows 빌드 확인
+
+on:
+  push:
+    branches: ["claude/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: 라이브러리 설치
+        run: pip install -r requirements.txt pyinstaller
+      - name: ffmpeg 준비
+        run: |
+          choco install ffmpeg -y --no-progress
+          foreach ($name in 'ffmpeg.exe', 'ffprobe.exe') {
+            $file = Get-ChildItem "$env:ChocolateyInstall\lib" -Recurse -Filter $name | Sort-Object Length -Descending | Select-Object -First 1
+            Copy-Item $file.FullName .
+          }
+          .\ffmpeg.exe -version | Select-Object -First 1
+      - name: 자동 테스트
+        run: python -m unittest discover -p "test_*.py" -v
+      - name: 화면 녹화 (소리 없이)
+        shell: python
+        run: |
+          import os, sys, time
+          sys.path.insert(0, os.getcwd())
+          from screen_recorder import ScreenRecorder
+          recorder = ScreenRecorder()
+          assert recorder.start_recording(os.path.abspath("record_test.mp4"))
+          time.sleep(4)
+          recorder.stop_recording()
+          recorder.thread.join(60)
+          assert recorder.last_success, recorder.last_error
+          print("saved", os.path.getsize("record_test.mp4"))
+      - name: 실행 파일 만들기
+        run: python build_windows.py
+      - name: 실행 파일을 켜서 화면 찍기
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          New-Item -ItemType Directory -Force shots, "$env:APPDATA\Py4KDownloaderWindows" | Out-Null
+          foreach ($sky in 'day', 'night') {
+            [IO.File]::WriteAllText("$env:APPDATA\Py4KDownloaderWindows\config.json", "{""general"":{""sky"":""$sky"",""sky_ui_defaults_v2_1"":true}}")
+            $app = Start-Process dist\Py4KDownloaderWindows\Py4KDownloaderWindows.exe -PassThru
+            Start-Sleep 20
+            $app.Refresh()
+            $area = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $image = New-Object Drawing.Bitmap $area.Width, $area.Height
+            [Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+            $image.Save("$PWD\shots\$sky.png")
+            Get-Content "$env:APPDATA\Py4KDownloaderWindows\app_startup.log" -Tail 20
+            if ($app.HasExited) { throw "앱이 꺼졌습니다: $($app.ExitCode)" }
+            "창 제목: $($app.MainWindowTitle)"
+            if ($app.MainWindowTitle -ne 'Py 4K Downloader') { throw '앱 창이 뜨지 않았습니다' }
+            Stop-Process $app
+          }
+          "{0:N0} MB" -f ((Get-ChildItem dist -Recurse | Measure-Object Length -Sum).Sum / 1MB)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Py4KDownloaderWindows
+          path: dist/Py4KDownloaderWindows
+          retention-days: 14
