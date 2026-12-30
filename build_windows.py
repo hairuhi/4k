@@ -2,7 +2,6 @@
 import argparse
 import shutil
 import subprocess
-import customtkinter
 import PyInstaller.__main__
 
 root = Path(__file__).resolve().parent
@@ -25,7 +24,7 @@ PyInstaller.__main__.run([
     str(source / 'main.py'), '--name=Py4KDownloaderWindows', '--onedir', '--windowed',
     '--noconfirm', '--clean', f'--workpath={root / "build"}',
     f'--distpath={args.distpath}', f'--specpath={root}',
-    f'--add-data={Path(customtkinter.__file__).parent};customtkinter',
+    f'--add-data={source / "assets"};assets',
     f'--runtime-hook={source / "pyi_runtime_utf8.py"}',
     '--collect-all=pyaudiowpatch', '--collect-all=curl_cffi', '--collect-all=yt_dlp', '--collect-all=yt_dlp_ejs',
     '--collect-all=playwright', '--copy-metadata=yt-dlp', '--copy-metadata=yt-dlp-ejs', '--icon=NONE',

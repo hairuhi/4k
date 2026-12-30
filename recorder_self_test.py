@@ -18,14 +18,14 @@ def run():
     folder.mkdir(parents=True, exist_ok=True)
     results = {}
     try:
-        # Initialize the actual application too, catching missing packaged imports/Tk data.
-        from main import App
-        app = App()
-        app.withdraw()
-        results["gui_audio_default"] = app.rec_audio_var.get()
-        assert app.rec_audio_var.get() == SYSTEM_AUDIO
-        app.update()
-        app.destroy()
+        # Initialize the actual application too, catching missing packaged imports/Qt data.
+        from main import App, create_application
+        application = create_application()
+        window = App()
+        results["gui_audio_default"] = window.audio_menu.value()
+        assert window.audio_menu.value() == SYSTEM_AUDIO
+        application.processEvents()
+        window.close()
         results['gui_initialization'] = True
         recorder = ScreenRecorder()
         results['audio_devices'] = recorder.get_audio_devices()

@@ -1,4 +1,3 @@
-import ctypes
 import hashlib
 import json
 import locale
@@ -10,24 +9,50 @@ import threading
 import time
 import traceback
 import webbrowser
-import tkinter.font as tkfont
-from tkinter import filedialog, messagebox
 
 import requests
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (
+    QApplication,
+    QFileDialog,
+    QGridLayout,
+    QHBoxLayout,
+    QScrollArea,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
+import look
 from app_paths import (
     get_app_dir,
-    get_default_download_dir,
     get_download_log_path,
     get_history_path,
     get_log_path,
 )
 from config_manager import ConfigManager
 from download_manager import DownloadManager
+from look import (
+    Dropdown,
+    ElidedLabel,
+    Notice,
+    PillBar,
+    Progress,
+    RoundButton,
+    Sheet,
+    SkyTile,
+    SkyWidget,
+    Switch,
+    button,
+    field,
+    label,
+    rule,
+    set_kind,
+    set_text,
+)
 from screen_recorder import ScreenRecorder
 from system_audio import SYSTEM_AUDIO
-
-UI_FONT_FAMILY = None
 
 
 def configure_text_runtime():
@@ -46,68 +71,7 @@ def configure_text_runtime():
                 pass
 
 
-def fallback_ui_font_family():
-    if sys.platform.startswith("win"):
-        return "Malgun Gothic"
-    if sys.platform == "darwin":
-        return "SF Pro Display"
-    return "DejaVu Sans"
-
-
-def ui_font(size, weight=None):
-    family = UI_FONT_FAMILY or fallback_ui_font_family()
-    if weight:
-        return (family, size, weight)
-    return (family, size)
-
-
-def configure_ui_fonts(root):
-    global UI_FONT_FAMILY
-
-    candidates = {
-        "win32": ("Malgun Gothic", "Segoe UI", "Arial", "Tahoma"),
-        "darwin": ("Apple SD Gothic Neo", "SF Pro Display", "Helvetica Neue", "Arial"),
-        "linux": ("Noto Sans CJK KR", "DejaVu Sans", "Arial"),
-    }
-    platform_key = "win32" if sys.platform.startswith("win") else sys.platform
-    preferred = candidates.get(platform_key, candidates["linux"])
-
-    try:
-        available = {font_name.casefold(): font_name for font_name in tkfont.families(root)}
-    except Exception:
-        available = {}
-
-    UI_FONT_FAMILY = next(
-        (available[name.casefold()] for name in preferred if name.casefold() in available),
-        fallback_ui_font_family(),
-    )
-
-    if ctk.ThemeManager.theme.get("CTkFont"):
-        ctk.ThemeManager.theme["CTkFont"]["family"] = UI_FONT_FAMILY
-
-    named_fonts = (
-        "TkDefaultFont",
-        "TkTextFont",
-        "TkFixedFont",
-        "TkMenuFont",
-        "TkHeadingFont",
-        "TkCaptionFont",
-        "TkSmallCaptionFont",
-        "TkIconFont",
-        "TkTooltipFont",
-    )
-    for font_name in named_fonts:
-        try:
-            tkfont.nametofont(font_name).configure(family=UI_FONT_FAMILY)
-        except Exception:
-            continue
-
-    return UI_FONT_FAMILY
-
-
 configure_text_runtime()
-
-import customtkinter as ctk
 
 
 def write_startup_log(message):
@@ -120,13 +84,6 @@ def write_startup_log(message):
 
 write_startup_log("Module import started")
 
-# UI theme
-ctk.set_appearance_mode("Light")
-ctk.set_default_color_theme("blue")
-if ctk.ThemeManager.theme.get("CTkFont"):
-    ctk.ThemeManager.theme["CTkFont"]["family"] = fallback_ui_font_family()
-write_startup_log("CustomTkinter theme configured")
-
 # --- Auto Update Configuration ---
 CURRENT_VERSION = "2.1.0"
 GITHUB_REPO_URL = "https://github.com/hairuhi/4k"
@@ -135,30 +92,12 @@ VERSION_URL = f"{GITHUB_REPO_URL.replace('github.com', 'raw.githubusercontent.co
 DOWNLOAD_URL = f"{GITHUB_REPO_URL}/releases/download/latest/Py4KDownloader.zip"
 DOWNLOAD_SHA256_URL = f"{DOWNLOAD_URL}.sha256"
 
-# --- Sky-Blue Color Palette (Light, Dark) ---
-C_BG = ("#F0F9FF", "#0B1628")
-C_HEADER = ("#FFFFFF", "#0F1E36")
-C_TABBAR = ("#E0F2FE", "#122642")
-C_CARD = ("#FFFFFF", "#15253E")
-C_CARD_ALT = ("#F8FCFF", "#102038")
-C_BORDER = ("#BAE6FD", "#1E3A5F")
-C_TEXT = ("#0F172A", "#F0F9FF")
-C_MUTED = ("#64748B", "#94A3B8")
-C_ACCENT = ("#0EA5E9", "#38BDF8")
-C_ACCENT_HOVER = ("#0284C7", "#0EA5E9")
-C_PRIMARY = ("#0284C7", "#0EA5E9")
-C_PRIMARY_HOVER = ("#0369A1", "#0284C7")
-C_SUCCESS = ("#0D9488", "#14B8A6")
-C_SUCCESS_HOVER = ("#0F766E", "#0D9488")
-C_DANGER = ("#E11D48", "#F43F5E")
-C_DANGER_HOVER = ("#BE123C", "#E11D48")
-C_NEUTRAL = ("#E0F2FE", "#1E3A5F")
-C_NEUTRAL_HOVER = ("#BAE6FD", "#2A4B75")
-C_NAV_ACTIVE = ("#0EA5E9", "#0284C7")
-C_NAV_TEXT_ACTIVE = ("#FFFFFF", "#FFFFFF")
-C_NAV_TEXT_INACTIVE = ("#0369A1", "#BAE6FD")
-C_BADGE_BG = ("#E0F2FE", "#0C4A6E")
-C_BADGE_TEXT = ("#0284C7", "#7DD3FC")
+MODULES = [
+    ("Video URL", "동영상 주소"),
+    ("YouTube Channel", "채널 / 재생목록"),
+    ("Udemy", "Udemy"),
+    ("ScreenRecorder", "화면 녹화"),
+]
 
 
 def _parse_version(version_str):
@@ -171,138 +110,81 @@ def _is_newer_version(latest, current):
     return _parse_version(latest) > _parse_version(current)
 
 
-class DownloadItem(ctk.CTkFrame):
-    def __init__(self, master, url, title="준비 중...", **kwargs):
-        super().__init__(
-            master,
-            fg_color=C_CARD_ALT,
-            border_width=1,
-            border_color=C_BORDER,
-            corner_radius=10,
-            **kwargs,
-        )
+class DownloadItem(QWidget):
+    """받는 중인 영상 한 줄."""
+
+    def __init__(self, url, title="준비 중..."):
+        super().__init__()
         self.url = url
         self.save_path = ""
         self.task = None
         self.output_path = ""
         self.is_finished = False
 
-        self.grid_columnconfigure(0, weight=1)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 8, 0)
+        box.setSpacing(7)
+        top = QHBoxLayout()
+        top.setSpacing(2)
+        self.title_label = ElidedLabel(title)
+        top.addWidget(self.title_label, 1)
+        self.open_file_btn = RoundButton("file", "파일 위치", self.open_file)
+        self.open_btn = RoundButton("folder", "폴더 열기", self.open_folder)
+        self.cancel_btn = RoundButton("close", "취소", self.cancel_download)
+        for tool in (self.open_file_btn, self.open_btn, self.cancel_btn):
+            top.addWidget(tool)
+        self.open_file_btn.hide()
+        self.open_btn.hide()
+        box.addLayout(top)
 
-        self.title_label = ctk.CTkLabel(
-            self,
-            text=title,
-            anchor="w",
-            justify="left",
-            wraplength=260,
-            font=ui_font(12, "bold"),
-            text_color=C_TEXT,
-        )
-        self.title_label.grid(row=0, column=0, padx=12, pady=(10, 4), sticky="ew")
+        self.progress_bar = Progress()
+        box.addWidget(self.progress_bar)
+        self.status_label = label("대기 중...", "dim", wrap=True)
+        box.addWidget(self.status_label)
+        box.addSpacing(5)
+        box.addWidget(rule())
 
-        self.progress_bar = ctk.CTkProgressBar(
-            self, height=7, corner_radius=4, progress_color=C_ACCENT
-        )
-        self.progress_bar.grid(row=1, column=0, padx=12, pady=(2, 4), sticky="ew")
-        self.progress_bar.set(0)
-
-        self.status_label = ctk.CTkLabel(
-            self,
-            text="대기 중...",
-            anchor="w",
-            justify="left",
-            wraplength=260,
-            font=ui_font(11),
-            text_color=C_MUTED,
-        )
-        self.status_label.grid(row=2, column=0, padx=12, pady=(0, 6), sticky="ew")
-
-        self.cancel_btn = ctk.CTkButton(
-            self,
-            text="취소",
-            height=28,
-            corner_radius=7,
-            font=ui_font(11, "bold"),
-            fg_color=C_DANGER,
-            hover_color=C_DANGER_HOVER,
-            command=self.cancel_download,
-        )
-        self.cancel_btn.grid(row=3, column=0, padx=12, pady=(0, 10), sticky="ew")
-
-        self.action_frame = ctk.CTkFrame(self, fg_color="transparent")
-        self.action_frame.grid(row=4, column=0, padx=12, pady=(0, 10), sticky="ew")
-        self.action_frame.grid_columnconfigure((0, 1), weight=1)
-
-        self.open_file_btn = ctk.CTkButton(
-            self.action_frame,
-            text="파일 위치",
-            height=28,
-            corner_radius=7,
-            font=ui_font(11, "bold"),
-            fg_color=C_ACCENT,
-            hover_color=C_ACCENT_HOVER,
-            command=self.open_file,
-            state="disabled",
-        )
-        self.open_file_btn.grid(row=0, column=0, padx=(0, 4), sticky="ew")
-
-        self.open_btn = ctk.CTkButton(
-            self.action_frame,
-            text="폴더 열기",
-            height=28,
-            corner_radius=7,
-            font=ui_font(11, "bold"),
-            fg_color=C_NEUTRAL,
-            hover_color=C_NEUTRAL_HOVER,
-            text_color=C_TEXT,
-            command=self.open_folder,
-            state="disabled",
-        )
-        self.open_btn.grid(row=0, column=1, padx=(4, 0), sticky="ew")
-        self.action_frame.grid_remove()
-
-        for widget in (self, self.title_label, self.status_label, self.progress_bar):
-            widget.bind("<Double-Button-1>", lambda _event: self.open_file_or_folder())
+    def mouseDoubleClickEvent(self, _event):
+        self.open_file_or_folder()
 
     def update_progress(self, d):
+        if self.is_finished:
+            return
         if d.get("status") == "downloading":
-            pct_str = d.get("_percent_str", "0%").strip()
-            cleaned = re.sub(r"\x1b\[[0-9;]*m", "", pct_str).replace("%", "").strip()
+            pct = re.sub(r"\x1b\[[0-9;]*m", "", d.get("_percent_str", "0%")).strip()
             try:
-                self.progress_bar.set(max(0.0, min(1.0, float(cleaned) / 100.0)))
+                self.progress_bar.set_value(float(pct.replace("%", "").strip()) / 100.0)
             except ValueError:
                 pass
             speed = re.sub(r"\x1b\[[0-9;]*m", "", str(d.get("_speed_str", "-"))).strip()
             eta = re.sub(r"\x1b\[[0-9;]*m", "", str(d.get("_eta_str", "-"))).strip()
-            pct = re.sub(r"\x1b\[[0-9;]*m", "", pct_str).strip()
-            self.status_label.configure(text=f"{pct}  •  {speed}  •  남은 시간 {eta}")
-            if self.title_label.cget("text") in ("준비 중...", "Processing...") and d.get("info_dict"):
-                self.title_label.configure(text=d["info_dict"].get("title", "다운로드 중..."))
+            self.status_label.setText(f"{pct}  •  {speed}  •  남은 시간 {eta}")
+            if self.title_label.full in ("준비 중...", "Processing...") and d.get("info_dict"):
+                self.title_label.set_full(d["info_dict"].get("title", "다운로드 중..."))
         elif d.get("status") == "finished":
-            self.progress_bar.set(1)
-            self.status_label.configure(text="병합 / 후처리 중...", text_color="#F59E0B")
+            self.progress_bar.set_value(1)
+            self.status_label.setText("병합 / 후처리 중...")
 
     def set_complete(self, result):
         self.is_finished = True
-        self.cancel_btn.grid_remove()
+        self.cancel_btn.hide()
         if result.get("cancelled"):
-            self.progress_bar.configure(progress_color=C_MUTED)
-            self.status_label.configure(text="취소됨", text_color=C_MUTED)
+            self.progress_bar.set_tone("InkDim")
+            self.status_label.setText("취소됨")
             return
         if result.get("success"):
-            self.progress_bar.configure(progress_color=C_SUCCESS)
-            self.progress_bar.set(1)
-            self.status_label.configure(text="완료됨", text_color=C_SUCCESS)
+            self.progress_bar.set_tone("Good")
+            self.progress_bar.set_value(1)
+            self.status_label.setText("완료됨")
             if result.get("info"):
-                self.title_label.configure(text=result["info"].get("title", "완료된 파일"))
+                self.title_label.set_full(result["info"].get("title", "완료된 파일"))
             self.output_path = self._guess_output_path(result)
-            self.open_btn.configure(state="normal")
-            self.open_file_btn.configure(state="normal" if self.output_path else "disabled")
-            self.action_frame.grid()
+            self.open_btn.show()
+            self.open_file_btn.setVisible(bool(self.output_path))
         else:
-            self.progress_bar.configure(progress_color=C_DANGER)
-            err = str(result.get("error") or "알 수 없는 오류").splitlines()[0]
-            self.status_label.configure(text=f"오류: {err}", text_color="#F87171")
+            self.progress_bar.set_tone("Coral")
+            err = (str(result.get("error") or "").splitlines() or ["알 수 없는 오류"])[0]
+            self.status_label.setText(f"오류: {err}")
 
     def set_save_path(self, path):
         self.save_path = path
@@ -313,8 +195,8 @@ class DownloadItem(ctk.CTkFrame):
     def cancel_download(self):
         if self.task:
             self.task.cancel()
-        self.cancel_btn.configure(state="disabled", text="취소 중...")
-        self.status_label.configure(text="취소 요청됨...", text_color=C_MUTED)
+        self.cancel_btn.setEnabled(False)
+        self.status_label.setText("취소 요청됨...")
 
     def _open_path(self, path):
         if not path or not os.path.exists(path):
@@ -364,700 +246,283 @@ class DownloadItem(ctk.CTkFrame):
             self._open_path(self.save_path)
 
 
-class App(ctk.CTk):
+class DownloadPage(QWidget):
+    """주소를 넣고 형식을 고르는 화면. 단일 영상, 채널, Udemy 탭이 같이 쓴다."""
+
+    def __init__(self, app, title, hint, placeholder, action, channel=False):
+        super().__init__()
+        self.app = app
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(16)
+
+        # 주소와 시작 버튼
+        sheet = Sheet(title)
+        line = QHBoxLayout()
+        line.setSpacing(8)
+        self.url = field(placeholder)
+        self.url.setClearButtonEnabled(True)
+        line.addWidget(self.url, 1)
+        line.addWidget(button("붙여넣기", "soft", self.paste))
+        sheet.box.addLayout(line)
+        self.start = self.count = None
+        if channel:
+            line = QHBoxLayout()
+            line.setSpacing(10)
+            self.start, self.count = field(text="1"), field(text="10")
+            for text, entry in (("시작 번호", self.start), ("가져올 개수", self.count)):
+                entry.setFixedWidth(72)
+                entry.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                entry.setAccessibleName(text)
+                line.addWidget(label(text, "name"))
+                line.addWidget(entry)
+                line.addSpacing(12)
+            line.addStretch(1)
+            sheet.box.addLayout(line)
+        line = QHBoxLayout()
+        line.setSpacing(18)
+        line.addWidget(label(hint, "dim", wrap=True), 1)
+        self.go = button(action, "solid", lambda: app.start_page(self), tall=True)
+        line.addWidget(self.go)
+        sheet.box.addLayout(line)
+        self.url.returnPressed.connect(self.go.click)
+        box.addWidget(sheet)
+
+        # 형식
+        sheet = Sheet("형식")
+        self.kind = PillBar([("video", "영상 (MP4)"), ("audio", "오디오 (MP3)")])
+        self.resolution = Dropdown("화질", ["Best", "2160", "1440", "1080", "720", "480"], width=130)
+        self.kind.changed.connect(lambda kind: self.resolution.setEnabled(kind == "video"))
+        self.subtitles = Switch("자막 포함")
+        sheet.add_row("종류", "", self.kind)
+        sheet.add_row("화질", "Best는 가장 좋은 화질입니다", self.resolution)
+        sheet.add_row("자막 포함", "한국어와 영어 자막을 같이 받습니다", self.subtitles)
+        box.addWidget(sheet)
+
+        # 로그인과 저장 위치
+        sheet = Sheet("로그인과 저장")
+        self.auth = PillBar([("none", "사용 안 함"), ("browser", "브라우저"), ("file", "cookies.txt")])
+        sheet.add_row("쿠키", "로그인이 필요한 사이트만", self.auth)
+        self.browser = Dropdown("쿠키를 가져올 브라우저", ["chrome", "edge", "firefox", "whale"])
+        self.cookie_file = field("cookies.txt 파일 경로")
+        self.cookie_browse = button("찾아보기", "soft", lambda: app.browse_file(self.cookie_file))
+        line = QHBoxLayout()
+        line.setSpacing(8)
+        for part in (self.browser, self.cookie_file):
+            line.addWidget(part, 1)
+        line.addWidget(self.cookie_browse)
+        sheet.box.addLayout(line)
+        self.auth.changed.connect(self._show_auth)
+        self._show_auth("none")
+        self.save_path = app.add_save_path_row(sheet)
+        box.addWidget(sheet)
+        box.addStretch(1)
+
+    def _show_auth(self, method):
+        self.browser.setVisible(method == "browser")
+        self.cookie_file.setVisible(method == "file")
+        self.cookie_browse.setVisible(method == "file")
+
+    def paste(self):
+        text = QApplication.clipboard().text().strip()
+        if text:
+            self.url.setText(text)
+        self.url.setFocus()
+
+
+class App(SkyWidget):
+    # 다른 스레드에서 화면을 바꿀 때는 이 신호를 거친다
+    _invoke = Signal(object)
+
     def __init__(self):
         super().__init__()
-        self._write_startup_log("App init started")
-        self._write_startup_log(f"UI font configured: {configure_ui_fonts(self)}")
+        write_startup_log("App init started")
+        self._invoke.connect(lambda call: call(), Qt.ConnectionType.QueuedConnection)
 
         self.config_manager = ConfigManager()
         self.config_manager.save_config()
-        ctk.set_appearance_mode(self.config_manager.get_appearance_mode())
         self.screen_recorder = ScreenRecorder()
         self.download_manager = DownloadManager(max_workers=3)
 
-        self.title(f"Py 4K Downloader Ultimate  v{CURRENT_VERSION}")
-        self.geometry("1080x730")
-        self.minsize(920, 620)
-        self.configure(fg_color=C_BG)
+        self.setWindowTitle("Py 4K Downloader")
+        self.resize(1160, 780)
+        self.setMinimumSize(980, 620)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
 
         self.download_items = []
         self.save_path_entries = []
-        self.nav_buttons = {}
         self.pages = {}
         self.active_module = None
         self._update_checking = False
+        self._dark = None
 
-        # Root layout: Row 0 = Header, Row 1 = Sky Tab Bar, Row 2 = Body (Main | Queue)
-        self.grid_rowconfigure(0, weight=0)
-        self.grid_rowconfigure(1, weight=0)
-        self.grid_rowconfigure(2, weight=1)
-        self.grid_columnconfigure(0, weight=3)
-        self.grid_columnconfigure(1, weight=2)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(20, 0, 20, 20)
+        root.setSpacing(6)
+        root.addLayout(self._build_header())
 
-        self._build_header()
-        self._build_top_tabs_and_pages()
-        self._build_queue_panel()
+        self.views = QStackedWidget()
+        self.views.addWidget(self._build_main_view())
+        self.views.addWidget(self._scroll(self._build_settings()))
+        root.addWidget(self.views, 1)
 
+        self._rebuild_tabs()
+        self.apply_sky(self.config_manager.get_sky(), fade=False)
+        self._sky_timer = QTimer(self)
+        self._sky_timer.timeout.connect(self._follow_time)
+        self._sky_timer.start(5 * 60 * 1000)
+
+        self.setFocus()
         self.check_for_update_async(manual=False)
-        self.after(150, self._ensure_window_visible)
-        self.after(600, self._ensure_window_visible)
-        self._write_startup_log("App init completed")
+        write_startup_log("App init completed")
 
+    def ui(self, call, *args):
+        """어느 스레드에서든 부를 수 있다. 화면 스레드에서 차례대로 실행된다."""
+        try:
+            self._invoke.emit(lambda: call(*args))
+        except RuntimeError:
+            pass  # 창이 이미 닫혔다
+
+    def notify(self, title, text):
+        Notice(self, title, text).exec()
+
+    def ask(self, title, text):
+        return Notice(self, title, text, yes="업데이트", no="나중에").exec() == Notice.DialogCode.Accepted
+
+    # --- Layout ---
     def _build_header(self):
-        header = ctk.CTkFrame(
-            self,
-            height=60,
-            corner_radius=0,
-            fg_color=C_HEADER,
-            border_width=1,
-            border_color=C_BORDER,
-        )
-        header.grid(row=0, column=0, columnspan=2, sticky="ew")
-        header.grid_columnconfigure(1, weight=1)
+        header = QGridLayout()
+        header.setContentsMargins(0, 12, 0, 6)
+        header.setColumnStretch(0, 1)
+        header.setColumnStretch(2, 1)
+        self.gear = RoundButton("gear", "설정", self.toggle_settings, size=40, solid=True)
+        header.addWidget(self.gear, 0, 0, Qt.AlignmentFlag.AlignLeft)
 
-        brand = ctk.CTkFrame(header, fg_color="transparent")
-        brand.grid(row=0, column=0, padx=20, pady=12, sticky="w")
+        self.tab_host = QHBoxLayout()
+        header.addLayout(self.tab_host, 0, 1)
+        self.tabs = None
 
-        ctk.CTkLabel(
-            brand,
-            text="Py 4K Downloader",
-            font=ui_font(17, "bold"),
-            text_color=C_TEXT,
-        ).pack(side="left")
+        side = QHBoxLayout()
+        side.setSpacing(8)
+        side.addStretch(1)
+        self.update_pill = button("", "solid", self._open_update)
+        self.update_pill.hide()
+        self._pending_update = None
+        side.addWidget(self.update_pill)
+        self.night_btn = RoundButton("moon", "밤하늘로 바꾸기", self.toggle_theme, size=40, solid=True)
+        side.addWidget(self.night_btn)
+        header.addLayout(side, 0, 2)
+        return header
 
-        self.version_badge = ctk.CTkLabel(
-            brand,
-            text=f"v{CURRENT_VERSION}",
-            font=ui_font(11, "bold"),
-            text_color=C_BADGE_TEXT,
-            fg_color=C_BADGE_BG,
-            corner_radius=6,
-            padx=8,
-            pady=2,
-        )
-        self.version_badge.pack(side="left", padx=(10, 0))
+    def _scroll(self, content):
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        area.setWidget(content)
+        return area
 
-        actions = ctk.CTkFrame(header, fg_color="transparent")
-        actions.grid(row=0, column=2, padx=16, pady=10, sticky="e")
-
-        self.update_btn = ctk.CTkButton(
-            actions,
-            text="업데이트 확인",
-            width=112,
-            height=34,
-            corner_radius=8,
-            font=ui_font(12, "bold"),
-            fg_color=C_ACCENT,
-            hover_color=C_ACCENT_HOVER,
-            command=lambda: self.check_for_update_async(manual=True),
-        )
-        self.update_btn.pack(side="left", padx=4)
-
-        self.retry_btn = ctk.CTkButton(
-            actions,
-            text="실패 재시도",
-            width=96,
-            height=34,
-            corner_radius=8,
-            font=ui_font(12),
-            fg_color=C_NEUTRAL,
-            hover_color=C_NEUTRAL_HOVER,
-            text_color=C_TEXT,
-            command=self.retry_failed_downloads,
-        )
-        self.retry_btn.pack(side="left", padx=4)
-
-        self.log_btn = ctk.CTkButton(
-            actions,
-            text="로그 보기",
-            width=84,
-            height=34,
-            corner_radius=8,
-            font=ui_font(12),
-            fg_color=C_NEUTRAL,
-            hover_color=C_NEUTRAL_HOVER,
-            text_color=C_TEXT,
-            command=self.open_logs,
-        )
-        self.log_btn.pack(side="left", padx=4)
-
-        self.theme_btn = ctk.CTkButton(
-            actions,
-            text="테마 전환",
-            width=84,
-            height=34,
-            corner_radius=8,
-            font=ui_font(12),
-            fg_color=C_NEUTRAL,
-            hover_color=C_NEUTRAL_HOVER,
-            text_color=C_TEXT,
-            command=self.toggle_theme,
-        )
-        self.theme_btn.pack(side="left", padx=4)
-
-        self.settings_btn = ctk.CTkButton(
-            actions,
-            text="설정",
-            width=68,
-            height=34,
-            corner_radius=8,
-            font=ui_font(12),
-            fg_color=C_NEUTRAL,
-            hover_color=C_NEUTRAL_HOVER,
-            text_color=C_TEXT,
-            command=self.open_settings,
-        )
-        self.settings_btn.pack(side="left", padx=(4, 0))
-
-    def _build_top_tabs_and_pages(self):
-        self.tab_bar = ctk.CTkFrame(
-            self,
-            fg_color=C_TABBAR,
-            border_width=1,
-            border_color=C_BORDER,
-            corner_radius=12,
-        )
-        self.tab_bar.grid(row=1, column=0, columnspan=2, padx=16, pady=(12, 4), sticky="ew")
-
-        self.content_container = ctk.CTkFrame(self, fg_color="transparent")
-        self.content_container.grid(row=2, column=0, padx=(16, 8), pady=(8, 14), sticky="nsew")
-        self.content_container.grid_rowconfigure(0, weight=1)
-        self.content_container.grid_columnconfigure(0, weight=1)
-
-        module_defs = [
+    def _build_main_view(self):
+        view = QWidget()
+        row = QHBoxLayout(view)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(16)
+        self.page_stack = QStackedWidget()
+        for key, page in (
             (
                 "Video URL",
-                "동영상 주소",
-                lambda p: self.setup_downloader_page(
-                    p, "동영상 주소", show_cookie_option=True, is_universal=True
+                DownloadPage(
+                    self,
+                    "동영상 주소",
+                    "YouTube, X, Instagram, TikTok 등 여러 사이트의 주소를 알아서 알아봅니다.",
+                    "동영상 주소를 붙여넣으세요",
+                    "다운로드",
                 ),
             ),
-            ("YouTube Channel", "채널 / 재생목록", lambda p: self.setup_channel_page(p)),
-            ("Udemy", "Udemy", lambda p: self.setup_downloader_page(p, "Udemy", show_cookie_option=True)),
-            ("ScreenRecorder", "화면 녹화", lambda p: self.setup_screen_recorder_page(p)),
-        ]
-
-        first_enabled = None
-        for mod_key, label, setup_func in module_defs:
-            if not self.config_manager.get_module_status(mod_key):
-                continue
-            if first_enabled is None:
-                first_enabled = mod_key
-
-            btn = ctk.CTkButton(
-                self.tab_bar,
-                text=label,
-                height=38,
-                corner_radius=9,
-                font=ui_font(13),
-                fg_color="transparent",
-                hover_color=C_NEUTRAL_HOVER,
-                text_color=C_NAV_TEXT_INACTIVE,
-                command=lambda k=mod_key: self.select_module(k),
-            )
-            btn.pack(side="left", padx=4, pady=6)
-            self.nav_buttons[mod_key] = btn
-
-            page = ctk.CTkScrollableFrame(self.content_container, fg_color="transparent")
-            page.grid(row=0, column=0, sticky="nsew")
-            page.grid_columnconfigure(0, weight=1)
-            setup_func(page)
-            page.grid_remove()
-            self.pages[mod_key] = page
-
-        if first_enabled:
-            self.select_module(first_enabled)
-
-    def _build_queue_panel(self):
-        queue_wrapper = ctk.CTkFrame(
-            self,
-            fg_color=C_CARD,
-            border_width=1,
-            border_color=C_BORDER,
-            corner_radius=12,
-        )
-        queue_wrapper.grid(row=2, column=1, padx=(8, 16), pady=(8, 14), sticky="nsew")
-        queue_wrapper.grid_rowconfigure(1, weight=1)
-        queue_wrapper.grid_columnconfigure(0, weight=1)
-
-        q_header = ctk.CTkFrame(queue_wrapper, fg_color="transparent")
-        q_header.grid(row=0, column=0, padx=14, pady=(12, 6), sticky="ew")
-        q_header.grid_columnconfigure(0, weight=1)
-
-        ctk.CTkLabel(
-            q_header,
-            text="다운로드 대기열",
-            font=ui_font(14, "bold"),
-            text_color=C_TEXT,
-            anchor="w",
-        ).grid(row=0, column=0, sticky="w")
-
-        ctk.CTkButton(
-            q_header,
-            text="완료 정리",
-            width=74,
-            height=26,
-            corner_radius=6,
-            font=ui_font(11),
-            fg_color=C_NEUTRAL,
-            hover_color=C_NEUTRAL_HOVER,
-            text_color=C_TEXT,
-            command=self.clear_completed_items,
-        ).grid(row=0, column=1, sticky="e")
-
-        self.scroll_frame = ctk.CTkScrollableFrame(queue_wrapper, fg_color="transparent")
-        self.scroll_frame.grid(row=1, column=0, padx=6, pady=(0, 8), sticky="nsew")
-        self.scroll_frame.grid_columnconfigure(0, weight=1)
-
-    def select_module(self, mod_key):
-        if mod_key not in self.pages:
-            return
-        for key, page in self.pages.items():
-            if key == mod_key:
-                page.grid()
-            else:
-                page.grid_remove()
-        for key, btn in self.nav_buttons.items():
-            if key == mod_key:
-                btn.configure(
-                    fg_color=C_NAV_ACTIVE,
-                    hover_color=C_ACCENT_HOVER,
-                    text_color=C_NAV_TEXT_ACTIVE,
-                    font=ui_font(13, "bold"),
-                )
-            else:
-                btn.configure(
-                    fg_color="transparent",
-                    hover_color=C_NEUTRAL_HOVER,
-                    text_color=C_NAV_TEXT_INACTIVE,
-                    font=ui_font(13),
-                )
-        self.active_module = mod_key
-
-    def _make_card(self, parent, title=None):
-        card = ctk.CTkFrame(
-            parent,
-            fg_color=C_CARD,
-            border_width=1,
-            border_color=C_BORDER,
-            corner_radius=12,
-        )
-        card.grid_columnconfigure(0, weight=1)
-        if title:
-            ctk.CTkLabel(
-                card,
-                text=title,
-                font=ui_font(12, "bold"),
-                text_color=C_MUTED,
-                anchor="w",
-            ).grid(row=0, column=0, padx=16, pady=(12, 6), sticky="w")
-        return card
-
-    def _make_save_path_row(self, parent, row_idx):
-        row = ctk.CTkFrame(parent, fg_color="transparent")
-        row.grid(row=row_idx, column=0, padx=16, pady=(0, 14), sticky="ew")
-        row.grid_columnconfigure(0, weight=1)
-
-        path_entry = ctk.CTkEntry(
-            row,
-            height=36,
-            corner_radius=8,
-            placeholder_text="저장할 폴더 경로를 선택하세요",
-            font=ui_font(12),
-        )
-        path_entry.insert(0, self.config_manager.get_default_save_path())
-        path_entry.grid(row=0, column=0, padx=(0, 8), sticky="ew")
-        self.save_path_entries.append(path_entry)
-
-        ctk.CTkButton(
-            row,
-            text="폴더 찾아보기",
-            width=104,
-            height=36,
-            corner_radius=8,
-            font=ui_font(12, "bold"),
-            fg_color=C_ACCENT,
-            hover_color=C_ACCENT_HOVER,
-            command=lambda e=path_entry: self.browse_path(e, sync_default=True),
-        ).grid(row=0, column=1, padx=(0, 6))
-
-        ctk.CTkButton(
-            row,
-            text="열기",
-            width=56,
-            height=36,
-            corner_radius=8,
-            font=ui_font(12),
-            fg_color=C_NEUTRAL,
-            hover_color=C_NEUTRAL_HOVER,
-            text_color=C_TEXT,
-            command=lambda e=path_entry: self._open_existing_dir(e.get()),
-        ).grid(row=0, column=2)
-
-        return path_entry
-
-    def _paste_to_entry(self, entry_widget):
-        try:
-            text = self.clipboard_get().strip()
-        except Exception:
-            text = ""
-        if text:
-            entry_widget.delete(0, "end")
-            entry_widget.insert(0, text)
-
-    def _open_existing_dir(self, path):
-        if not path:
-            return
-        if not os.path.exists(path):
-            try:
-                os.makedirs(path, exist_ok=True)
-            except OSError as exc:
-                messagebox.showerror("폴더 열기 실패", str(exc))
-                return
-        self._open_path(path)
-
-    def setup_downloader_page(self, page, name, show_cookie_option=False, is_universal=False):
-        page_title = "동영상 주소 다운로드" if is_universal else f"{name} 다운로드"
-        url_card_title = "동영상 주소 (URL)" if is_universal else f"{name} 주소 (URL)"
-        url_placeholder = (
-            "YouTube, X(Twitter), 강의, 스트리밍 등 어떤 동영상 주소든 붙여넣으세요..."
-            if is_universal
-            else f"{name} 영상 URL을 붙여넣으세요..."
-        )
-        cta_text = "다운로드 시작" if is_universal else f"{name} 다운로드 시작"
-
-        ctk.CTkLabel(
-            page,
-            text=page_title,
-            font=ui_font(20, "bold"),
-            text_color=C_TEXT,
-            anchor="w",
-        ).grid(row=0, column=0, padx=4, pady=(2, 12), sticky="w")
-
-        # 1) URL Card
-        url_card = self._make_card(page, url_card_title)
-        url_card.grid(row=1, column=0, pady=(0, 12), sticky="ew")
-
-        url_row = ctk.CTkFrame(url_card, fg_color="transparent")
-        url_row.grid(row=1, column=0, padx=16, pady=(0, 14), sticky="ew")
-        url_row.grid_columnconfigure(0, weight=1)
-
-        url_entry = ctk.CTkEntry(
-            url_row,
-            height=38,
-            corner_radius=8,
-            placeholder_text=url_placeholder,
-            font=ui_font(12),
-        )
-        url_entry.grid(row=0, column=0, padx=(0, 8), sticky="ew")
-
-        ctk.CTkButton(
-            url_row,
-            text="붙여넣기",
-            width=76,
-            height=38,
-            corner_radius=8,
-            font=ui_font(12),
-            fg_color=C_NEUTRAL,
-            hover_color=C_NEUTRAL_HOVER,
-            text_color=C_TEXT,
-            command=lambda e=url_entry: self._paste_to_entry(e),
-        ).grid(row=0, column=1, padx=(0, 6))
-
-        ctk.CTkButton(
-            url_row,
-            text="지우기",
-            width=60,
-            height=38,
-            corner_radius=8,
-            font=ui_font(12),
-            fg_color=C_NEUTRAL,
-            hover_color=C_NEUTRAL_HOVER,
-            text_color=C_TEXT,
-            command=lambda e=url_entry: e.delete(0, "end"),
-        ).grid(row=0, column=2)
-
-        # 2) Format & Quality Card
-        opt_card = self._make_card(page, "형식 및 화질")
-        opt_card.grid(row=2, column=0, pady=(0, 12), sticky="ew")
-
-        opt_row = ctk.CTkFrame(opt_card, fg_color="transparent")
-        opt_row.grid(row=1, column=0, padx=16, pady=(0, 14), sticky="ew")
-
-        type_var = ctk.StringVar(value="video")
-        ctk.CTkRadioButton(opt_row, text="영상 (MP4)", variable=type_var, value="video", font=ui_font(12)).pack(
-            side="left", padx=(0, 16)
-        )
-        ctk.CTkRadioButton(opt_row, text="오디오 (MP3)", variable=type_var, value="audio", font=ui_font(12)).pack(
-            side="left", padx=(0, 20)
-        )
-
-        ctk.CTkLabel(opt_row, text="화질:", font=ui_font(12), text_color=C_MUTED).pack(side="left", padx=(0, 6))
-        res_option = ctk.CTkOptionMenu(
-            opt_row, values=["Best", "2160", "1440", "1080", "720", "480"], width=100, height=32, font=ui_font(12)
-        )
-        res_option.pack(side="left", padx=(0, 18))
-
-        sub_var = ctk.BooleanVar(value=False)
-        ctk.CTkCheckBox(opt_row, text="자막 포함 (KO/EN)", variable=sub_var, font=ui_font(12)).pack(side="left")
-
-        next_row = 3
-        cookie_var = ctk.BooleanVar(value=False)
-        cookie_path_entry = None
-        auth_method_var = None
-        browser_combo = None
-
-        # 3) Auth Card
-        if show_cookie_option:
-            auth_card = self._make_card(page, "인증 / 쿠키 설정 (로그인 필요 시)")
-            auth_card.grid(row=next_row, column=0, pady=(0, 12), sticky="ew")
-            next_row += 1
-
-            auth_method_var = ctk.StringVar(value="none")
-
-            radio_row = ctk.CTkFrame(auth_card, fg_color="transparent")
-            radio_row.grid(row=1, column=0, padx=16, pady=(0, 10), sticky="w")
-
-            ctk.CTkRadioButton(
-                radio_row, text="쿠키 사용 안 함", variable=auth_method_var, value="none", font=ui_font(12)
-            ).pack(side="left", padx=(0, 16))
-            ctk.CTkRadioButton(
-                radio_row, text="브라우저 쿠키", variable=auth_method_var, value="browser", font=ui_font(12)
-            ).pack(side="left", padx=(0, 16))
-            ctk.CTkRadioButton(
-                radio_row, text="cookies.txt 파일", variable=auth_method_var, value="file", font=ui_font(12)
-            ).pack(side="left")
-
-            detail_row = ctk.CTkFrame(auth_card, fg_color="transparent")
-            detail_row.grid(row=2, column=0, padx=16, pady=(0, 14), sticky="ew")
-            detail_row.grid_columnconfigure(2, weight=1)
-
-            ctk.CTkLabel(detail_row, text="브라우저:", font=ui_font(12), text_color=C_MUTED).grid(
-                row=0, column=0, padx=(0, 6)
-            )
-            browser_combo = ctk.CTkOptionMenu(
-                detail_row,
-                values=["chrome", "edge", "firefox", "whale"],
-                width=105,
-                height=34,
-                font=ui_font(12),
-                command=lambda _v: auth_method_var.set("browser"),
-            )
-            browser_combo.grid(row=0, column=1, padx=(0, 12))
-
-            cookie_path_entry = ctk.CTkEntry(
-                detail_row,
-                height=34,
-                corner_radius=8,
-                placeholder_text="cookies.txt 파일 경로",
-                font=ui_font(12),
-            )
-            cookie_path_entry.grid(row=0, column=2, padx=(0, 8), sticky="ew")
-
-            ctk.CTkButton(
-                detail_row,
-                text="파일 찾아보기",
-                width=104,
-                height=34,
-                corner_radius=8,
-                font=ui_font(12),
-                fg_color=C_NEUTRAL,
-                hover_color=C_NEUTRAL_HOVER,
-                text_color=C_TEXT,
-                command=lambda e=cookie_path_entry, a=auth_method_var: self.browse_cookie_file(e, a),
-            ).grid(row=0, column=3)
-
-        # 4) Save Path Card
-        save_card = self._make_card(page, "저장 위치")
-        save_card.grid(row=next_row, column=0, pady=(0, 12), sticky="ew")
-        next_row += 1
-        path_entry = self._make_save_path_row(save_card, 1)
-
-        # 5) Optional hint
-        if is_universal:
-            ctk.CTkLabel(
-                page,
-                text="YouTube, X, Instagram, TikTok 등 다양한 사이트의 동영상 주소를 자동 인식하여 다운로드합니다. 로그인이 필요한 사이트만 쿠키 설정을 사용하세요.",
-                anchor="w",
-                justify="left",
-                wraplength=520,
-                font=ui_font(11),
-                text_color=C_MUTED,
-            ).grid(row=next_row, column=0, padx=4, pady=(0, 8), sticky="ew")
-            next_row += 1
-
-        # 6) Primary CTA Button
-        ctk.CTkButton(
-            page,
-            text=cta_text,
-            height=46,
-            corner_radius=10,
-            font=ui_font(14, "bold"),
-            fg_color=C_PRIMARY,
-            hover_color=C_PRIMARY_HOVER,
-            command=lambda: self.add_download(
-                url_entry,
-                type_var,
-                res_option,
-                sub_var,
-                cookie_var,
-                path_entry,
-                auth_method_var,
-                cookie_path_entry,
-                browser_combo,
+            (
+                "YouTube Channel",
+                DownloadPage(
+                    self,
+                    "채널 / 재생목록",
+                    "목록을 불러와 고른 범위의 영상을 모두 대기열에 넣습니다.",
+                    "채널 또는 재생목록 주소를 붙여넣으세요",
+                    "모두 다운로드",
+                    channel=True,
+                ),
             ),
-        ).grid(row=next_row, column=0, pady=(4, 12), sticky="ew")
-
-    def setup_channel_page(self, page):
-        ctk.CTkLabel(
-            page,
-            text="YouTube 채널 / 재생목록 일괄 다운로드",
-            font=ui_font(20, "bold"),
-            text_color=C_TEXT,
-            anchor="w",
-        ).grid(row=0, column=0, padx=4, pady=(2, 12), sticky="w")
-
-        # 1) URL + Range Card
-        url_card = self._make_card(page, "채널 / 재생목록 주소 및 범위")
-        url_card.grid(row=1, column=0, pady=(0, 12), sticky="ew")
-
-        url_row = ctk.CTkFrame(url_card, fg_color="transparent")
-        url_row.grid(row=1, column=0, padx=16, pady=(0, 10), sticky="ew")
-        url_row.grid_columnconfigure(0, weight=1)
-
-        url_entry = ctk.CTkEntry(
-            url_row,
-            height=38,
-            corner_radius=8,
-            placeholder_text="채널 또는 재생목록 URL을 붙여넣으세요...",
-            font=ui_font(12),
-        )
-        url_entry.grid(row=0, column=0, padx=(0, 8), sticky="ew")
-
-        ctk.CTkButton(
-            url_row,
-            text="붙여넣기",
-            width=76,
-            height=38,
-            corner_radius=8,
-            font=ui_font(12),
-            fg_color=C_NEUTRAL,
-            hover_color=C_NEUTRAL_HOVER,
-            text_color=C_TEXT,
-            command=lambda e=url_entry: self._paste_to_entry(e),
-        ).grid(row=0, column=1)
-
-        range_row = ctk.CTkFrame(url_card, fg_color="transparent")
-        range_row.grid(row=2, column=0, padx=16, pady=(0, 14), sticky="w")
-
-        ctk.CTkLabel(range_row, text="시작 번호:", font=ui_font(12), text_color=C_MUTED).pack(side="left", padx=(0, 6))
-        start_entry = ctk.CTkEntry(range_row, width=64, height=32, font=ui_font(12))
-        start_entry.insert(0, "1")
-        start_entry.pack(side="left", padx=(0, 18))
-
-        ctk.CTkLabel(range_row, text="가져올 개수:", font=ui_font(12), text_color=C_MUTED).pack(side="left", padx=(0, 6))
-        count_entry = ctk.CTkEntry(range_row, width=64, height=32, font=ui_font(12))
-        count_entry.insert(0, "10")
-        count_entry.pack(side="left")
-
-        # 2) Format & Auth Card
-        opt_card = self._make_card(page, "형식 및 인증")
-        opt_card.grid(row=2, column=0, pady=(0, 12), sticky="ew")
-
-        opt_row = ctk.CTkFrame(opt_card, fg_color="transparent")
-        opt_row.grid(row=1, column=0, padx=16, pady=(0, 10), sticky="w")
-
-        type_var = ctk.StringVar(value="video")
-        ctk.CTkRadioButton(opt_row, text="영상 (MP4)", variable=type_var, value="video", font=ui_font(12)).pack(
-            side="left", padx=(0, 16)
-        )
-        ctk.CTkRadioButton(opt_row, text="오디오 (MP3)", variable=type_var, value="audio", font=ui_font(12)).pack(
-            side="left", padx=(0, 18)
-        )
-        res_option = ctk.CTkOptionMenu(
-            opt_row, values=["Best", "2160", "1440", "1080", "720", "480"], width=100, height=32, font=ui_font(12)
-        )
-        res_option.pack(side="left", padx=(0, 16))
-        sub_var = ctk.BooleanVar(value=False)
-        ctk.CTkCheckBox(opt_row, text="자막 포함", variable=sub_var, font=ui_font(12)).pack(side="left")
-
-        auth_row = ctk.CTkFrame(opt_card, fg_color="transparent")
-        auth_row.grid(row=2, column=0, padx=16, pady=(0, 14), sticky="ew")
-        auth_row.grid_columnconfigure(2, weight=1)
-
-        channel_cookie_var = ctk.BooleanVar(value=False)
-        ctk.CTkCheckBox(auth_row, text="브라우저 쿠키", variable=channel_cookie_var, font=ui_font(12)).grid(
-            row=0, column=0, padx=(0, 8)
-        )
-        channel_browser_combo = ctk.CTkOptionMenu(
-            auth_row, values=["chrome", "edge", "firefox", "whale"], width=100, height=32, font=ui_font(12)
-        )
-        channel_browser_combo.grid(row=0, column=1, padx=(0, 12))
-
-        channel_cookie_file_entry = ctk.CTkEntry(
-            auth_row, height=32, corner_radius=8, placeholder_text="또는 cookies.txt 선택", font=ui_font(12)
-        )
-        channel_cookie_file_entry.grid(row=0, column=2, padx=(0, 8), sticky="ew")
-
-        ctk.CTkButton(
-            auth_row,
-            text="파일 찾아보기",
-            width=104,
-            height=32,
-            corner_radius=8,
-            font=ui_font(12),
-            fg_color=C_NEUTRAL,
-            hover_color=C_NEUTRAL_HOVER,
-            text_color=C_TEXT,
-            command=lambda e=channel_cookie_file_entry: self.browse_file(e),
-        ).grid(row=0, column=3)
-
-        # 3) Save Path Card
-        save_card = self._make_card(page, "저장 위치")
-        save_card.grid(row=3, column=0, pady=(0, 12), sticky="ew")
-        path_entry = self._make_save_path_row(save_card, 1)
-
-        # 4) Action Button
-        ctk.CTkButton(
-            page,
-            text="목록 불러오기 및 일괄 다운로드",
-            height=46,
-            corner_radius=10,
-            font=ui_font(14, "bold"),
-            fg_color=C_PRIMARY,
-            hover_color=C_PRIMARY_HOVER,
-            command=lambda: self.process_channel_download(
-                url_entry,
-                start_entry,
-                count_entry,
-                type_var,
-                res_option,
-                sub_var,
-                path_entry,
-                channel_cookie_var,
-                channel_browser_combo,
-                channel_cookie_file_entry,
+            (
+                "Udemy",
+                DownloadPage(
+                    self,
+                    "Udemy",
+                    "수강 중인 강의는 아래에서 브라우저 쿠키나 cookies.txt를 골라 주세요.",
+                    "Udemy 영상 주소를 붙여넣으세요",
+                    "다운로드",
+                ),
             ),
-        ).grid(row=4, column=0, pady=(4, 12), sticky="ew")
+            ("ScreenRecorder", self._build_recorder_page()),
+        ):
+            area = self._scroll(page)
+            self.pages[key] = area
+            self.page_stack.addWidget(area)
+        row.addWidget(self.page_stack, 13)
+        row.addWidget(self._build_queue(), 8)
+        return view
 
-    def setup_screen_recorder_page(self, page):
-        ctk.CTkLabel(
-            page,
-            text="화면 녹화 (전체 화면 + 시스템 오디오)",
-            font=ui_font(20, "bold"),
-            text_color=C_TEXT,
-            anchor="w",
-        ).grid(row=0, column=0, padx=4, pady=(2, 12), sticky="w")
+    def _build_queue(self):
+        sheet = Sheet(
+            "대기열",
+            button("실패 재시도", "soft", self.retry_failed_downloads),
+            button("완료 정리", "soft", self.clear_completed_items),
+        )
+        sheet.box.setContentsMargins(26, 20, 18, 22)
+        self.empty_label = label("받는 영상이 여기에 보입니다.", "dim")
+        sheet.box.addWidget(self.empty_label)
+        holder = QWidget()
+        self.queue_box = QVBoxLayout(holder)
+        self.queue_box.setContentsMargins(0, 0, 0, 0)
+        self.queue_box.setSpacing(12)
+        self.queue_box.addStretch(1)
+        sheet.box.addWidget(self._scroll(holder), 1)
+        return sheet
 
-        # 1) Save Path Card
-        save_card = self._make_card(page, "녹화 파일 저장 위치")
-        save_card.grid(row=1, column=0, pady=(0, 12), sticky="ew")
-        path_entry = self._make_save_path_row(save_card, 1)
+    def _insert_item(self, item):
+        self.queue_box.insertWidget(0, item)
+        self.download_items.insert(0, item)
+        self.empty_label.hide()
 
-        # 2) Audio Device Card
-        audio_card = self._make_card(page, "오디오 장치 (WASAPI 시스템 오디오 / 마이크)")
-        audio_card.grid(row=2, column=0, pady=(0, 12), sticky="ew")
+    def add_save_path_row(self, sheet, name="저장 위치"):
+        entry = field("저장할 폴더", self.config_manager.get_default_save_path())
+        entry.setAccessibleName(name)
+        self.save_path_entries.append(entry)
+        sheet.add_row(
+            name,
+            "",
+            entry,
+            button("찾아보기", "soft", lambda: self.browse_path(entry)),
+            RoundButton("folder", "폴더 열기", lambda: self._open_existing_dir(entry.text().strip()), size=38),
+            stretch=True,
+        )
+        return entry
+
+    def _build_recorder_page(self):
+        page = QWidget()
+        box = QVBoxLayout(page)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(16)
+
+        sheet = Sheet("화면 녹화")
+        line = QHBoxLayout()
+        line.setSpacing(18)
+        words = QVBoxLayout()
+        words.setSpacing(2)
+        self.record_status = label("대기 중", "name", wrap=True)
+        words.addWidget(self.record_status)
+        words.addWidget(label("전체 화면과 컴퓨터 소리를 MP4로 저장합니다.", "dim", wrap=True))
+        line.addLayout(words, 1)
+        self.record_btn = button("녹화 시작", "danger", self.toggle_recording, tall=True)
+        line.addWidget(self.record_btn)
+        sheet.box.addLayout(line)
+        box.addWidget(sheet)
 
         sr_config = self.config_manager.get_screen_recorder_config()
         self.audio_devices = ["No audio"] + self.screen_recorder.get_audio_devices()
@@ -1065,89 +530,180 @@ class App(ctk.CTk):
             sr_config["audio_device"] = SYSTEM_AUDIO
             sr_config["system_audio_default_v1"] = True
             self.config_manager.save_config()
-        preferred_audio = sr_config.get("audio_device") or self._pick_default_audio_device(self.audio_devices)
-        if preferred_audio not in self.audio_devices:
-            preferred_audio = self._pick_default_audio_device(self.audio_devices)
-        self.rec_audio_var = ctk.StringVar(value=preferred_audio)
+        preferred = sr_config.get("audio_device")
+        if preferred not in self.audio_devices:
+            preferred = self._pick_default_audio_device(self.audio_devices)
 
-        audio_row = ctk.CTkFrame(audio_card, fg_color="transparent")
-        audio_row.grid(row=1, column=0, padx=16, pady=(0, 8), sticky="ew")
-        audio_row.grid_columnconfigure(0, weight=1)
-
-        self.audio_menu = ctk.CTkOptionMenu(
-            audio_row,
-            values=self.audio_devices,
-            variable=self.rec_audio_var,
-            height=36,
-            font=ui_font(12),
+        sheet = Sheet("소리와 저장")
+        self.audio_menu = Dropdown("오디오 장치", self.audio_devices, preferred)
+        self.audio_refresh_btn = RoundButton("refresh", "장치 새로고침", self._refresh_rec_audio_devices, size=38)
+        sheet.add_row("오디오 장치", "", self.audio_menu, self.audio_refresh_btn, stretch=True)
+        sheet.box.addWidget(
+            label(
+                "System audio는 스피커나 헤드폰으로 나오는 컴퓨터 소리를 녹음합니다. 목소리를 녹음할 때만 마이크를 고르세요.",
+                "dim",
+                wrap=True,
+            )
         )
-        self.audio_menu.grid(row=0, column=0, padx=(0, 8), sticky="ew")
+        self.record_path = self.add_save_path_row(sheet)
+        box.addWidget(sheet)
+        box.addStretch(1)
+        return page
 
-        self.audio_refresh_btn = ctk.CTkButton(
-            audio_row,
-            text="새로고침",
-            width=84,
-            height=36,
-            corner_radius=8,
-            font=ui_font(12),
-            fg_color=C_NEUTRAL,
-            hover_color=C_NEUTRAL_HOVER,
-            text_color=C_TEXT,
-            command=self._refresh_rec_audio_devices,
-        )
-        self.audio_refresh_btn.grid(row=0, column=1)
+    def _build_settings(self):
+        page = QWidget()
+        row = QHBoxLayout(page)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(16)
+        left, right = QVBoxLayout(), QVBoxLayout()
+        for column, stretch in ((left, 13), (right, 8)):
+            column.setSpacing(16)
+            row.addLayout(column, stretch)
 
-        ctk.CTkLabel(
-            audio_card,
-            text="System audio: 스피커/헤드폰에서 재생되는 컴퓨터 소리를 녹음합니다.\n마이크 음성을 녹음할 때만 마이크 장치를 선택하세요.",
-            justify="left",
-            anchor="w",
-            font=ui_font(11),
-            text_color=C_MUTED,
-        ).grid(row=2, column=0, padx=16, pady=(0, 14), sticky="ew")
+        sheet = Sheet("탭")
+        self.module_switches = {}
+        for key, text in MODULES:
+            switch = Switch(f"{text} 탭 보이기", self.config_manager.get_module_status(key))
+            switch.toggled.connect(lambda on, k=key: self._set_module(k, on))
+            self.module_switches[key] = switch
+            sheet.add_row(text, "", switch)
+        left.addWidget(sheet)
 
-        # 3) Recording Controls Card
-        ctrl_card = self._make_card(page, "녹화 제어")
-        ctrl_card.grid(row=3, column=0, pady=(0, 12), sticky="ew")
+        sheet = Sheet("기본 저장 폴더")
+        self.default_path = field("저장할 폴더", self.config_manager.get_default_save_path())
+        self.default_path.editingFinished.connect(lambda: self._set_save_path(self.default_path.text().strip()))
+        line = QHBoxLayout()
+        line.setSpacing(8)
+        line.addWidget(self.default_path, 1)
+        line.addWidget(button("찾아보기", "soft", lambda: self.browse_path(self.default_path)))
+        sheet.box.addLayout(line)
+        left.addWidget(sheet)
+        left.addStretch(1)
 
-        self.record_status = ctk.CTkLabel(
-            ctrl_card,
-            text="대기 중",
-            font=ui_font(15, "bold"),
-            text_color=C_MUTED,
-        )
-        self.record_status.grid(row=1, column=0, padx=16, pady=(4, 10))
+        sheet = Sheet("하늘")
+        grid = QGridLayout()
+        grid.setSpacing(6)
+        self.sky_tiles = {}
+        for index, (key, text) in enumerate(look.SKIES):
+            tile = SkyTile(key, text)
+            tile.clicked.connect(lambda _checked=False, k=key: self.choose_sky(k))
+            self.sky_tiles[key] = tile
+            if index == 0:
+                grid.addWidget(tile, 0, 0, 1, 2)
+            else:
+                grid.addWidget(tile, (index + 1) // 2, (index + 1) % 2)
+        sheet.box.addLayout(grid)
+        right.addWidget(sheet)
 
-        self.record_btn = ctk.CTkButton(
-            ctrl_card,
-            text="녹화 시작",
-            height=48,
-            corner_radius=10,
-            font=ui_font(15, "bold"),
-            fg_color=C_DANGER,
-            hover_color=C_DANGER_HOVER,
-            command=lambda: self.toggle_recording(path_entry),
-        )
-        self.record_btn.grid(row=2, column=0, padx=16, pady=(0, 16), sticky="ew")
+        self.update_btn = button("업데이트 확인", "solid", lambda: self.check_for_update_async(manual=True))
+        sheet = Sheet("업데이트", self.update_btn)
+        sheet.box.addWidget(label(f"지금 버전 {CURRENT_VERSION}", "dim"))
+        right.addWidget(sheet)
 
-    # --- Theme & Utility ---
+        sheet = Sheet("기록", button("로그 보기", "soft", self.open_logs))
+        sheet.box.addWidget(label("다운로드 로그와 기록 파일을 엽니다.", "dim", wrap=True))
+        right.addWidget(sheet)
+        right.addStretch(1)
+        return page
+
+    # --- Tabs ---
+    def _rebuild_tabs(self):
+        if self.tabs:
+            self.tab_host.removeWidget(self.tabs)
+            self.tabs.hide()
+            self.tabs.deleteLater()
+        shown = [(key, text) for key, text in MODULES if self.config_manager.get_module_status(key)]
+        if not shown:
+            shown = MODULES[:1]
+            self.config_manager.set_module_status(shown[0][0], True)
+            self.module_switches[shown[0][0]].setChecked(True)
+        self.tabs = PillBar(shown, back="Bar", value=self.active_module)
+        for tab in self.tabs.buttons.values():
+            # 이미 고른 탭을 다시 눌러도 설정에서 돌아온다
+            tab.clicked.connect(lambda _checked=False: self.select_module(self.tabs.value()))
+        self.tab_host.addWidget(self.tabs)
+        self.active_module = self.tabs.value()
+        self.page_stack.setCurrentWidget(self.pages[self.active_module])
+        if self.views.currentIndex() == 1:
+            self.tabs.set_value(None)
+
+    def select_module(self, key):
+        if key not in self.pages:
+            return
+        self.active_module = key
+        self.page_stack.setCurrentWidget(self.pages[key])
+        self._show_settings(False)
+
+    def _set_module(self, key, on):
+        others = any(s.isChecked() for k, s in self.module_switches.items() if k != key)
+        if not on and not others:
+            self.module_switches[key].setChecked(True)
+            self.notify("탭", "탭은 하나 이상 켜 두어야 합니다.")
+            return
+        self.config_manager.set_module_status(key, on)
+        self._rebuild_tabs()
+
+    def toggle_settings(self):
+        self._show_settings(self.views.currentIndex() == 0)
+
+    def _show_settings(self, on):
+        if on:
+            set_text(self.default_path, self.config_manager.get_default_save_path())
+        self.views.setCurrentIndex(1 if on else 0)
+        self.tabs.set_value(None if on else self.active_module)
+        self.gear.set_icon("back" if on else "gear")
+        self.gear.set_tip("돌아가기" if on else "설정")
+
+    # --- Sky ---
+    def apply_sky(self, sky, fade=True):
+        self.set_sky(sky, fade)
+        dark = look.is_dark(sky)
+        if dark != self._dark:
+            self._dark = dark
+            look.palette.update(look.DARK if dark else look.LIGHT)
+            self.setStyleSheet(look.stylesheet())
+            self.night_btn.set_icon("sun" if dark else "moon")
+            self.night_btn.set_tip("낮 하늘로 바꾸기" if dark else "밤하늘로 바꾸기")
+        self.sky_tiles[sky].setChecked(True)
+        if self.isVisible():
+            look.paint_title_bar(self, self.top_color())
+
+    def choose_sky(self, sky):
+        self.config_manager.set_sky(sky)
+        self.apply_sky(sky)
+
     def toggle_theme(self):
-        current = ctk.get_appearance_mode()
-        new_mode = "Light" if current == "Dark" else "Dark"
-        ctk.set_appearance_mode(new_mode)
-        self.config_manager.set_appearance_mode(new_mode)
+        self.choose_sky("day" if self._dark else "night")
 
+    def _follow_time(self):
+        if self.sky == "auto":
+            self.apply_sky("auto")
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        look.paint_title_bar(self, self.top_color())
+
+    def closeEvent(self, event):
+        if self.screen_recorder.is_recording:
+            # 녹화 파일을 끝까지 저장한 뒤에 닫는다
+            self.screen_recorder.stop_recording()
+            QTimer.singleShot(200, self.close)
+            event.ignore()
+            return
+        event.accept()
+
+    # --- Queue & Logs ---
     def clear_completed_items(self):
         kept = []
         for item in self.download_items:
             if item.is_finished:
-                item.destroy()
+                self.queue_box.removeWidget(item)
+                item.hide()
+                item.deleteLater()
             else:
                 kept.append(item)
         self.download_items = kept
-
-    def _write_startup_log(self, message):
-        write_startup_log(message)
+        self.empty_label.setVisible(not kept)
 
     def _open_path(self, path):
         if not path:
@@ -1203,7 +759,7 @@ class App(ctk.CTk):
     def retry_failed_downloads(self):
         history_path = get_history_path()
         if not os.path.exists(history_path):
-            messagebox.showinfo("재시도", "다운로드 기록이 아직 없습니다.")
+            self.notify("재시도", "다운로드 기록이 아직 없습니다.")
             return
         records = []
         with open(history_path, "r", encoding="utf-8") as f:
@@ -1216,7 +772,7 @@ class App(ctk.CTk):
                     continue
                 records.append(rec)
         if not records:
-            messagebox.showinfo("재시도", "실패한 항목이 없습니다.")
+            self.notify("재시도", "실패한 항목이 없습니다.")
             return
         latest_by_url = {}
         for rec in records:
@@ -1227,40 +783,25 @@ class App(ctk.CTk):
             if options.get("cookie_file") == "[cookies.txt path saved locally]":
                 options["cookie_file"] = None
             self._add_download_task(rec.get("url"), options, title="재시도: " + (rec.get("url") or ""))
-        messagebox.showinfo("재시도", f"실패한 {len(retry_records)}개 항목을 대기열에 다시 추가했습니다.")
+        self.notify("재시도", f"실패한 {len(retry_records)}개 항목을 대기열에 다시 추가했습니다.")
 
-    def _ensure_window_visible(self):
+    def _open_existing_dir(self, path):
+        if not path:
+            return
         try:
-            self.update_idletasks()
-            self.state("normal")
-            self.deiconify()
-            self.lift()
-            self.attributes("-topmost", True)
-            self.after(250, lambda: self.attributes("-topmost", False))
-            self.focus_force()
-            hwnd = self.winfo_id()
-            if os.name == "nt" and hwnd:
-                user32 = ctypes.windll.user32
-                user32.ShowWindow(hwnd, 9)
-                user32.SetForegroundWindow(hwnd)
-            width = 1080
-            height = 730
-            screen_w = self.winfo_screenwidth()
-            screen_h = self.winfo_screenheight()
-            x = max((screen_w - width) // 2, 0)
-            y = max((screen_h - height) // 2, 0)
-            self.geometry(f"{width}x{height}+{x}+{y}")
-            self._write_startup_log("Window visibility refresh executed")
-        except Exception as e:
-            self._write_startup_log(f"Window visibility refresh failed: {e}")
+            os.makedirs(path, exist_ok=True)
+        except OSError as exc:
+            self.notify("폴더 열기 실패", str(exc))
+            return
+        self._open_path(path)
 
     # --- Update Checker & Updater ---
     def check_for_update_async(self, manual=False):
         if self._update_checking:
             return
         self._update_checking = True
-        if manual and hasattr(self, "update_btn"):
-            self.update_btn.configure(state="disabled", text="확인 중...")
+        if manual:
+            self._set_update_button("확인 중...", False)
         threading.Thread(target=self._check_update_thread, args=(manual,), daemon=True).start()
 
     def _fetch_latest_release_info(self):
@@ -1306,9 +847,8 @@ class App(ctk.CTk):
             latest_version, release_url, zip_url, sha_url = self._fetch_latest_release_info()
             if not latest_version:
                 if manual:
-                    self.after(
-                        0,
-                        lambda: messagebox.showwarning(
+                    self.ui(
+                        lambda: self.notify(
                             "업데이트 확인",
                             "GitHub에서 최신 버전 정보를 가져올 수 없습니다.\n인터넷 연결을 확인한 뒤 다시 시도해 주세요.",
                         ),
@@ -1316,24 +856,22 @@ class App(ctk.CTk):
                 return
 
             if _is_newer_version(latest_version, CURRENT_VERSION):
-                self.after(
-                    0,
+                self.ui(
                     lambda: self.prompt_update(latest_version, release_url, zip_url, sha_url),
                 )
             elif manual:
-                self.after(
-                    0,
-                    lambda: messagebox.showinfo(
+                self.ui(
+                    lambda: self.notify(
                         "업데이트 확인",
                         f"현재 최신 버전(v{CURRENT_VERSION})을 사용 중입니다.",
                     ),
                 )
         except Exception as e:
             if manual:
-                self.after(0, lambda err=str(e): messagebox.showerror("업데이트 확인 실패", err))
+                self.ui(lambda err=str(e): self.notify("업데이트 확인 실패", err))
         finally:
             self._update_checking = False
-            self.after(0, lambda: self.update_btn.configure(state="normal", text="업데이트 확인"))
+            self.ui(self._set_update_button, "업데이트 확인", True)
 
     def _fetch_expected_sha256(self, sha_url):
         response = requests.get(sha_url, timeout=10)
@@ -1355,17 +893,15 @@ class App(ctk.CTk):
         return digest.hexdigest()
 
     def prompt_update(self, version, release_url, zip_url, sha_url):
-        self.update_btn.configure(
-            text=f"업데이트 (v{version})",
-            fg_color=C_SUCCESS,
-            hover_color=C_SUCCESS_HOVER,
-        )
-        if messagebox.askyesno(
+        self._pending_update = (version, release_url, zip_url, sha_url)
+        self.update_pill.setText(f"v{version} 업데이트")
+        self.update_pill.show()
+        if self.ask(
             "업데이트 가능",
             f"새 버전 (v{version})이 있습니다. (현재: v{CURRENT_VERSION})\n지금 업데이트하시겠습니까?",
         ):
             if getattr(sys, "frozen", False) and sys.platform == "win32":
-                self.update_btn.configure(state="disabled", text="업데이트 중...")
+                self._set_update_button("업데이트 중...", False)
                 threading.Thread(
                     target=self.perform_update,
                     args=(release_url, zip_url, sha_url),
@@ -1378,10 +914,9 @@ class App(ctk.CTk):
         try:
             head = requests.head(zip_url, allow_redirects=True, timeout=10)
             if head.status_code != 200:
-                self.after(
-                    0,
+                self.ui(
                     lambda: (
-                        messagebox.showinfo(
+                        self.notify(
                             "수동 업데이트",
                             "자동 설치용 ZIP 패키지가 아직 릴리즈에 등록되지 않았습니다.\nGitHub 릴리즈 페이지를 엽니다.",
                         ),
@@ -1437,57 +972,66 @@ exit /b 1
                 f.write(batch_script)
 
             subprocess.Popen(updater_bat, shell=True)
-            self.after(0, self.quit)
+            self.ui(QApplication.quit)
         except Exception as e:
-            self.after(
-                0,
+            self.ui(
                 lambda err=str(e): (
-                    self.update_btn.configure(state="normal", text="업데이트 확인"),
-                    messagebox.showerror("업데이트 실패", err),
+                    self._set_update_button("업데이트 확인", True),
+                    self.notify("업데이트 실패", err),
                 ),
             )
 
+    def _set_update_button(self, text, enabled):
+        self.update_btn.setText(text)
+        self.update_btn.setEnabled(enabled)
+        self.update_pill.setEnabled(enabled)
+
+    def _open_update(self):
+        if self._pending_update:
+            self.prompt_update(*self._pending_update)
+
     # --- Browse Helpers ---
-    def browse_file(self, entry_widget):
-        path = filedialog.askopenfilename(
-            title="cookies.txt 파일 선택",
-            filetypes=[("Text files", "*.txt"), ("All files", "*.*")],
+    def browse_file(self, entry):
+        path, _filter = QFileDialog.getOpenFileName(
+            self, "cookies.txt 파일 선택", "", "Text files (*.txt);;All files (*.*)"
         )
         if path:
-            entry_widget.delete(0, "end")
-            entry_widget.insert(0, path)
+            set_text(entry, os.path.normpath(path))
 
-    def browse_cookie_file(self, entry_widget, auth_method_var):
-        path = filedialog.askopenfilename(
-            title="cookies.txt 파일 선택",
-            filetypes=[("Text files", "*.txt"), ("All files", "*.*")],
-        )
-        if path:
-            entry_widget.delete(0, "end")
-            entry_widget.insert(0, path)
-            if auth_method_var is not None:
-                auth_method_var.set("file")
-
-    def browse_path(self, entry_widget, sync_default=False):
-        initial = entry_widget.get().strip()
-        if not initial or not os.path.isdir(initial):
+    def browse_path(self, entry):
+        initial = entry.text().strip()
+        if not os.path.isdir(initial):
             initial = self.config_manager.get_default_save_path()
-        path = filedialog.askdirectory(title="저장 폴더 선택", initialdir=initial if os.path.isdir(initial) else None)
+        path = QFileDialog.getExistingDirectory(self, "저장 폴더 선택", initial)
         if path:
-            entry_widget.delete(0, "end")
-            entry_widget.insert(0, path)
-            if sync_default:
-                self.config_manager.set_default_save_path(path)
+            self._set_save_path(os.path.normpath(path))
+
+    def _set_save_path(self, path):
+        """기본 저장 폴더를 바꾸고 모든 화면의 저장 위치를 맞춘다."""
+        if not path or path == self.config_manager.get_default_save_path():
+            return
+        self.config_manager.set_default_save_path(path)
+        set_text(self.default_path, path)
+        for entry in self.save_path_entries:
+            set_text(entry, path)
+
+    def _use_save_path(self, entry):
+        """입력칸의 폴더를 만들고 기본값으로 기억한다. 만들 수 없으면 None."""
+        path = entry.text().strip() or self.config_manager.get_default_save_path()
+        try:
+            os.makedirs(path, exist_ok=True)
+        except OSError as exc:
+            self.notify("저장 경로 오류", str(exc))
+            return None
+        self.config_manager.set_default_save_path(path)
+        return path
 
     # --- Screen Recorder Controls ---
     def _refresh_rec_audio_devices(self):
-        current = self.rec_audio_var.get()
         devices = ["No audio"] + self.screen_recorder.get_audio_devices()
-        self.audio_menu.configure(values=devices)
-        if current in devices:
-            self.rec_audio_var.set(current)
-        else:
-            self.rec_audio_var.set(self._pick_default_audio_device(devices))
+        self.audio_menu.set_values(devices)
+        if self.audio_menu.value() not in devices:
+            self.audio_menu.set_value(self._pick_default_audio_device(devices))
 
     def _pick_default_audio_device(self, devices):
         if SYSTEM_AUDIO in devices:
@@ -1497,130 +1041,114 @@ exit /b 1
                 return device
         return devices[0] if devices else "No audio"
 
-    def toggle_recording(self, path_entry):
+    def toggle_recording(self):
         if self.screen_recorder.is_recording:
             self.screen_recorder.stop_recording()
-            self.record_btn.configure(text="저장 중...", state="disabled", fg_color=C_NEUTRAL, hover_color=C_NEUTRAL)
-            self.record_status.configure(text="녹화 파일 저장 중...", text_color="#F59E0B")
+            self.record_btn.setText("저장 중...")
+            self.record_btn.setEnabled(False)
+            self.record_status.setText("녹화 파일 저장 중...")
+            return
+        save_dir = self._use_save_path(self.record_path)
+        if not save_dir:
+            return
+        filepath = os.path.join(save_dir, f"ScreenRecord_{int(time.time())}.mp4")
+
+        audio_device = self.audio_menu.value()
+        self.config_manager.config.setdefault("screen_recorder", {})["audio_device"] = audio_device
+        self.config_manager.save_config()
+        if audio_device == "No audio" or not audio_device:
+            audio_device = None
         else:
-            save_dir = path_entry.get().strip() or self.config_manager.get_default_save_path()
-            if not os.path.exists(save_dir):
-                os.makedirs(save_dir, exist_ok=True)
-            self.config_manager.set_default_save_path(save_dir)
+            match = re.match(r"\[(\d+)\]", audio_device)
+            if match:
+                audio_device = match.group(1)
 
-            filename = f"ScreenRecord_{int(time.time())}.mp4"
-            filepath = os.path.join(save_dir, filename)
-
-            audio_device = self.rec_audio_var.get()
-            self.config_manager.config.setdefault("screen_recorder", {})["audio_device"] = audio_device
-            self.config_manager.save_config()
-            if audio_device == "No audio" or not audio_device:
-                audio_device = None
-            else:
-                match = re.match(r"\[(\d+)\]", audio_device)
-                if match:
-                    audio_device = match.group(1)
-
-            success = self.screen_recorder.start_recording(
-                filepath, audio_device=audio_device, log_callback=self._append_download_log
-            )
-            if success:
-                self.record_btn.configure(text="녹화 중지", fg_color="#475569", hover_color="#334155")
-                self.record_status.configure(text="녹화 중... 중지 버튼을 누르면 저장됩니다.", text_color=C_DANGER)
-                self.audio_menu.configure(state="disabled")
-                self.audio_refresh_btn.configure(state="disabled")
-                self.after(500, self.check_recording_saved)
-            else:
-                messagebox.showerror("오류", "녹화를 시작할 수 없습니다.")
+        success = self.screen_recorder.start_recording(
+            filepath, audio_device=audio_device, log_callback=self._append_download_log
+        )
+        if success:
+            self.record_btn.setText("녹화 중지")
+            set_kind(self.record_btn, "solid")
+            self.record_status.setText("녹화 중... 중지를 누르면 저장됩니다.")
+            self.audio_menu.setEnabled(False)
+            self.audio_refresh_btn.setEnabled(False)
+            QTimer.singleShot(500, self.check_recording_saved)
+        else:
+            self.notify("오류", "녹화를 시작할 수 없습니다.")
 
     def check_recording_saved(self):
-        if not self.screen_recorder.is_recording:
-            self.record_btn.configure(text="녹화 시작", fg_color=C_DANGER, hover_color=C_DANGER_HOVER, state="normal")
-            self.audio_menu.configure(state="normal")
-            self.audio_refresh_btn.configure(state="normal")
-            if not self.screen_recorder.last_success:
-                self.record_status.configure(text="녹화 실패", text_color=C_DANGER)
-                messagebox.showerror(
-                    "녹화 실패", self.screen_recorder.last_error or "재생 가능한 녹화 파일을 저장하지 못했습니다."
-                )
-                return
-            self.record_status.configure(text="녹화 저장 완료", text_color=C_SUCCESS)
+        if self.screen_recorder.is_recording:
+            QTimer.singleShot(1000, self.check_recording_saved)
+            return
+        self.record_btn.setText("녹화 시작")
+        self.record_btn.setEnabled(True)
+        set_kind(self.record_btn, "danger")
+        self.audio_menu.setEnabled(True)
+        self.audio_refresh_btn.setEnabled(True)
+        if not self.screen_recorder.last_success:
+            self.record_status.setText("녹화 실패")
+            self.notify("녹화 실패", self.screen_recorder.last_error or "재생 가능한 녹화 파일을 저장하지 못했습니다.")
+            return
+        self.record_status.setText("녹화 저장 완료")
 
-            output_path = self.screen_recorder.last_output_path
-            if output_path and os.path.exists(output_path):
-                item = DownloadItem(self.scroll_frame, url=output_path, title=os.path.basename(output_path))
-                if self.download_items:
-                    item.pack(fill="x", padx=6, pady=5, before=self.download_items[0])
-                else:
-                    item.pack(fill="x", padx=6, pady=5)
-                self.download_items.insert(0, item)
-                item.set_save_path(os.path.dirname(output_path))
-                item.set_complete(
-                    {"success": True, "info": {"title": os.path.basename(output_path), "filepath": output_path}}
-                )
-                self._append_download_log(f"recording saved: {output_path}")
-        else:
-            self.after(1000, self.check_recording_saved)
+        output_path = self.screen_recorder.last_output_path
+        if output_path and os.path.exists(output_path):
+            title = os.path.basename(output_path)
+            item = DownloadItem(output_path, title)
+            self._insert_item(item)
+            item.set_save_path(os.path.dirname(output_path))
+            item.set_complete({"success": True, "info": {"title": title, "filepath": output_path}})
+            self._append_download_log(f"recording saved: {output_path}")
 
     # --- Channel & Single Downloads ---
-    def process_channel_download(
-        self,
-        url_entry,
-        start_entry,
-        count_entry,
-        type_var,
-        res_option,
-        sub_var,
-        path_entry,
-        channel_cookie_var,
-        channel_browser_combo,
-        channel_cookie_file_entry,
-    ):
-        url = url_entry.get().strip()
+    def start_page(self, page):
+        """주소 화면의 다운로드 버튼. 입력을 확인하고 대기열에 넣는다."""
+        url = page.url.text().strip()
         if not url:
-            messagebox.showerror("오류", "채널 또는 재생목록 URL을 입력해 주세요.")
+            self.notify("오류", "다운로드할 주소를 입력해 주세요.")
+            return
+        start = count = None
+        if page.start:
+            try:
+                start, count = int(page.start.text()), int(page.count.text())
+                if start < 1 or count < 1:
+                    raise ValueError
+            except ValueError:
+                self.notify("오류", "시작 번호와 개수는 1 이상의 숫자여야 합니다.")
+                return
+
+        method = page.auth.value()
+        cookie_file = page.cookie_file.text().strip() if method == "file" else None
+        if method == "file" and not (cookie_file and os.path.exists(cookie_file)):
+            self.notify("오류", "cookies.txt 파일을 찾을 수 없습니다.")
+            return
+        save_path = self._use_save_path(page.save_path)
+        if not save_path:
             return
 
-        try:
-            start_idx = int(start_entry.get())
-            count = int(count_entry.get())
-            if start_idx < 1 or count < 1:
-                raise ValueError
-        except ValueError:
-            messagebox.showerror("오류", "시작 번호와 개수는 1 이상의 숫자여야 합니다.")
-            return
-
-        save_path = path_entry.get().strip() or self.config_manager.get_default_save_path()
-        os.makedirs(save_path, exist_ok=True)
-        self.config_manager.set_default_save_path(save_path)
-
-        cookie_file = channel_cookie_file_entry.get().strip() or None
-        if cookie_file and not os.path.exists(cookie_file):
-            messagebox.showerror("오류", "선택한 cookies.txt 파일을 찾을 수 없습니다.")
-            return
-
-        res_val = res_option.get()
-        resolution = None if res_val == "Best" else res_val
+        resolution = page.resolution.value()
         options = {
             "save_path": save_path,
-            "type": type_var.get(),
-            "resolution": resolution,
-            "subtitles": sub_var.get(),
-            "cookies_browser": channel_browser_combo.get() if channel_cookie_var.get() and not cookie_file else None,
+            "type": page.kind.value(),
+            "resolution": None if resolution == "Best" else resolution,
+            "subtitles": page.subtitles.isChecked(),
+            "cookies_browser": page.browser.value() if method == "browser" else None,
             "cookie_file": cookie_file,
         }
-
-        threading.Thread(target=self._fetch_channel_thread, args=(url, start_idx, count, options), daemon=True).start()
+        if page.start:
+            threading.Thread(
+                target=self._fetch_channel_thread, args=(url, start, count, options), daemon=True
+            ).start()
+        else:
+            self._add_download_task(url, options)
+            page.url.clear()
 
     def _fetch_channel_thread(self, url, start, count, options):
-        end = start + count - 1
         from core import DownloaderCore
 
-        temp_core = DownloaderCore()
-        entries = temp_core.get_channel_videos(url, start=start, end=end, options=options)
-
+        entries = DownloaderCore().get_channel_videos(url, start=start, end=start + count - 1, options=options)
         if not entries:
-            self.after(0, lambda: messagebox.showinfo("안내", "가져올 영상을 찾지 못했습니다."))
+            self.ui(self.notify, "안내", "가져올 영상을 찾지 못했습니다.")
             return
 
         for entry in entries:
@@ -1628,183 +1156,37 @@ exit /b 1
             if not vid_url and entry.get("id"):
                 vid_url = f"https://www.youtube.com/watch?v={entry.get('id')}"
             if vid_url:
-                title = entry.get("title", "제목 없음")
-                self.after(0, lambda u=vid_url, t=title: self._add_download_task(u, options, title=t))
+                self.ui(self._add_download_task, vid_url, options, entry.get("title") or "제목 없음")
 
-        self.after(
-            0, lambda n=len(entries): messagebox.showinfo("완료", f"{n}개 영상을 다운로드 대기열에 추가했습니다.")
-        )
-
-    def add_download(
-        self,
-        url_entry,
-        type_var,
-        res_option,
-        sub_var,
-        cookie_var,
-        path_entry,
-        auth_method_var=None,
-        cookie_path_entry=None,
-        browser_combo=None,
-    ):
-        url = url_entry.get().strip()
-        if not url:
-            messagebox.showerror("오류", "다운로드할 URL을 입력해 주세요.")
-            return
-
-        save_path = path_entry.get().strip() or self.config_manager.get_default_save_path()
-        try:
-            os.makedirs(save_path, exist_ok=True)
-        except OSError as exc:
-            messagebox.showerror("저장 경로 오류", str(exc))
-            return
-        self.config_manager.set_default_save_path(save_path)
-
-        res_val = res_option.get()
-        resolution = None if res_val == "Best" else res_val
-
-        cookies_browser = None
-        cookie_file = None
-
-        if auth_method_var:
-            method = auth_method_var.get()
-            if method == "browser":
-                cookies_browser = browser_combo.get() if browser_combo else "chrome"
-            elif method == "file":
-                if cookie_path_entry:
-                    cookie_file = cookie_path_entry.get().strip()
-                    if not cookie_file or not os.path.exists(cookie_file):
-                        messagebox.showerror("오류", "cookies.txt 파일을 찾을 수 없습니다.")
-                        return
-        elif cookie_var and cookie_var.get():
-            cookies_browser = "chrome"
-
-        options = {
-            "save_path": save_path,
-            "type": type_var.get(),
-            "resolution": resolution,
-            "subtitles": sub_var.get(),
-            "cookies_browser": cookies_browser,
-            "cookie_file": cookie_file,
-        }
-
-        self._add_download_task(url, options)
-        url_entry.delete(0, "end")
+        self.ui(self.notify, "완료", f"{len(entries)}개 영상을 다운로드 대기열에 추가했습니다.")
 
     def _add_download_task(self, url, options, title="준비 중..."):
-        item = DownloadItem(self.scroll_frame, url=url, title=title)
-        if self.download_items:
-            item.pack(fill="x", padx=6, pady=5, before=self.download_items[0])
-        else:
-            item.pack(fill="x", padx=6, pady=5)
-
-        self.download_items.insert(0, item)
+        item = DownloadItem(url, title)
+        self._insert_item(item)
         item.set_save_path(options.get("save_path"))
 
         def on_complete(result):
             item.set_complete(result)
             self._record_history(url, options, result)
 
-        task = self.download_manager.submit_download(
-            url,
-            options,
-            progress_callback=lambda d: self.after(0, item.update_progress, d),
-            completion_callback=lambda r: self.after(0, on_complete, r),
-        )
-        item.set_task(task)
-
-    # --- Settings Modal ---
-    def open_settings(self):
-        toplevel = ctk.CTkToplevel(self)
-        toplevel.title("설정")
-        toplevel.geometry("460x580")
-        toplevel.transient(self)
-        toplevel.grab_set()
-        toplevel.configure(fg_color=C_BG)
-
-        # Default save path
-        path_card = self._make_card(toplevel, "기본 저장 폴더")
-        path_card.pack(fill="x", padx=16, pady=(16, 10))
-
-        path_row = ctk.CTkFrame(path_card, fg_color="transparent")
-        path_row.grid(row=1, column=0, padx=14, pady=(0, 12), sticky="ew")
-        path_row.grid_columnconfigure(0, weight=1)
-
-        default_path_entry = ctk.CTkEntry(path_row, height=34, font=ui_font(12))
-        default_path_entry.insert(0, self.config_manager.get_default_save_path())
-        default_path_entry.grid(row=0, column=0, padx=(0, 8), sticky="ew")
-
-        ctk.CTkButton(
-            path_row,
-            text="찾아보기",
-            width=84,
-            height=34,
-            corner_radius=8,
-            font=ui_font(12, "bold"),
-            fg_color=C_ACCENT,
-            hover_color=C_ACCENT_HOVER,
-            command=lambda: self.browse_path(default_path_entry),
-        ).grid(row=0, column=1)
-
-        # Theme
-        theme_card = self._make_card(toplevel, "화면 테마")
-        theme_card.pack(fill="x", padx=16, pady=(0, 10))
-        theme_var = ctk.StringVar(value=self.config_manager.get_appearance_mode())
-        theme_menu = ctk.CTkOptionMenu(
-            theme_card, values=["Dark", "Light", "System"], variable=theme_var, height=32, font=ui_font(12)
-        )
-        theme_menu.grid(row=1, column=0, padx=14, pady=(0, 12), sticky="w")
-
-        # Modules
-        mod_card = self._make_card(toplevel, "모듈 활성화 / 비활성화")
-        mod_card.pack(fill="both", expand=True, padx=16, pady=(0, 10))
-        mod_card.grid_rowconfigure(1, weight=1)
-
-        modules_frame = ctk.CTkScrollableFrame(mod_card, fg_color="transparent", height=170)
-        modules_frame.grid(row=1, column=0, padx=10, pady=(0, 10), sticky="nsew")
-
-        self.module_vars = {}
-        for mod_name, mod_label in [
-            ("Video URL", "동영상 주소"),
-            ("YouTube Channel", "채널 / 재생목록"),
-            ("Udemy", "Udemy"),
-            ("ScreenRecorder", "화면 녹화"),
-        ]:
-            var = ctk.BooleanVar(value=self.config_manager.get_module_status(mod_name))
-            ctk.CTkCheckBox(modules_frame, text=mod_label, variable=var, font=ui_font(12)).pack(
-                anchor="w", padx=6, pady=4
+        item.set_task(
+            self.download_manager.submit_download(
+                url,
+                options,
+                progress_callback=lambda d: self.ui(item.update_progress, d),
+                completion_callback=lambda r: self.ui(on_complete, r),
             )
-            self.module_vars[mod_name] = var
+        )
 
-        ctk.CTkButton(
-            toplevel,
-            text="저장 후 닫기",
-            height=40,
-            corner_radius=8,
-            font=ui_font(13, "bold"),
-            fg_color=C_PRIMARY,
-            hover_color=C_PRIMARY_HOVER,
-            command=lambda: self.save_settings(toplevel, default_path_entry.get().strip(), theme_var.get()),
-        ).pack(fill="x", padx=16, pady=(4, 16))
 
-    def save_settings(self, toplevel, default_save_path, appearance_mode):
-        for mod, var in self.module_vars.items():
-            self.config_manager.config["modules"][mod] = var.get()
-
-        if default_save_path:
-            self.config_manager.set_default_save_path(default_save_path)
-            for entry in self.save_path_entries:
-                try:
-                    entry.delete(0, "end")
-                    entry.insert(0, default_save_path)
-                except Exception:
-                    pass
-
-        self.config_manager.set_appearance_mode(appearance_mode)
-        ctk.set_appearance_mode(appearance_mode)
-        self.config_manager.save_config()
-        messagebox.showinfo("설정 저장", "설정이 저장되었습니다.\n모듈 변경 사항은 앱을 재시작하면 반영됩니다.")
-        toplevel.destroy()
+def create_application():
+    app = QApplication.instance() or QApplication(sys.argv)
+    app.setStyle("Fusion")
+    font = QFont()
+    font.setFamilies(look.FONTS)
+    app.setFont(font)
+    app.setWindowIcon(look.app_icon())
+    return app
 
 
 if __name__ == "__main__":
@@ -1817,17 +1199,17 @@ if __name__ == "__main__":
             from recorder_self_test import run
 
             sys.exit(run())
-        app = App()
+        if sys.platform == "win32":
+            import ctypes
 
-        def close_app():
-            if app.screen_recorder.is_recording:
-                app.screen_recorder.stop_recording()
-                app.after(200, close_app)
-            else:
-                app.destroy()
-
-        app.protocol("WM_DELETE_WINDOW", close_app)
-        app.mainloop()
+            # 작업 표시줄에 Python 대신 이 앱의 아이콘으로 보이게 한다
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Py4KDownloader")
+        application = create_application()
+        window = App()
+        window.show()
+        window.raise_()
+        window.activateWindow()
+        sys.exit(application.exec())
     except Exception:
         write_startup_log("Unhandled exception")
         with open(get_log_path(), "a", encoding="utf-8") as f:

@@ -1,12 +1,6 @@
 import PyInstaller.__main__
-import customtkinter
 import os
 import shutil
-
-# Get customtkinter path for data
-ctk_path = os.path.dirname(customtkinter.__file__)
-
-print(f"CustomTkinter path: {ctk_path}")
 
 # Clean up previous build artifacts
 if os.path.exists('build'):
@@ -22,7 +16,7 @@ PyInstaller.__main__.run([
     '--noconfirm',
     '--clean',
     '--workpath=./build_release', # Avoid locked build folder
-    f'--add-data={ctk_path};customtkinter',
+    '--add-data=assets;assets',
     '--icon=NONE', # 아이콘이 있다면 설정, 없으면 기본
 ])
 

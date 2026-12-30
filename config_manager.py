@@ -82,9 +82,14 @@ class ConfigManager:
         self.config.setdefault("general", {})["default_save_path"] = path
         self.save_config()
 
-    def get_appearance_mode(self):
-        return self.config.get("general", {}).get("appearance_mode", "Light")
+    def get_sky(self):
+        """창 바탕 하늘. 고른 적이 없으면 예전 밝기 설정(Light/Dark/System)을 이어받는다."""
+        general = self.config.get("general", {})
+        sky = general.get("sky")
+        if sky in ("auto", "dawn", "day", "dusk", "night"):
+            return sky
+        return {"Dark": "night", "System": "auto"}.get(general.get("appearance_mode"), "day")
 
-    def set_appearance_mode(self, mode):
-        self.config.setdefault("general", {})["appearance_mode"] = mode
+    def set_sky(self, sky):
+        self.config.setdefault("general", {})["sky"] = sky
         self.save_config()

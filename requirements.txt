@@ -1,6 +1,6 @@
 yt-dlp
 yt-dlp-ejs
-customtkinter
+PySide6-Essentials
 PyAudioWPatch
 curl_cffi
 playwright
