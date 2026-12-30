@@ -38,9 +38,26 @@ def page_metadata(document, fallback_id):
             'movie_id': movie.group(1) if movie else None}
 
 
+def playlist_info(text, base_url):
+    """m3u8 내용 → (전체 길이(초), 하위 재생목록 주소). 화질 목록이면 길이는 0 이다."""
+    lines = [line.strip() for line in (text or '').splitlines()]
+    if any(line.startswith('#EXT-X-STREAM-INF') for line in lines):
+        after = False
+        for line in lines:
+            if line.startswith('#EXT-X-STREAM-INF'):
+                after = True
+            elif after and line and not line.startswith('#'):
+                return 0.0, urljoin(base_url, line)
+        return 0.0, None
+    return sum(float(n) for n in re.findall(r'#EXTINF:\s*([\d.]+)', text or '')), None
+
+
 class AV123IE(InfoExtractor):
     IE_NAME = "123av"
     _VALID_URL = r'https?://(?:[\w-]+\.)?123av\.com/(?P<id>[^?#]+)'
+
+    # 플레이어는 본편보다 광고나 미리보기 클립을 먼저 부르기도 한다. 이보다 짧은 것은 본편으로 보지 않는다.
+    _MIN_DURATION = 180
 
     def __init__(self, downloader=None, cancel_event=None):
         super().__init__(downloader)
@@ -49,6 +66,25 @@ class AV123IE(InfoExtractor):
     def _check_cancel(self):
         if self.cancel_event and self.cancel_event.is_set():
             raise DownloadCancelled("DOWNLOAD_CANCELLED_BY_USER")
+
+    def _stream_duration(self, context, response, headers):
+        """잡힌 재생목록의 길이(초). 읽을 수 없으면 None."""
+        from playwright.sync_api import Error as BrowserError
+
+        try:
+            try:
+                text = response.text()
+            except BrowserError:
+                text = context.request.get(response.url, headers=headers, timeout=15000).text()
+            duration, variant = playlist_info(text, response.url)
+            if variant:
+                reply = context.request.get(variant, headers=headers, timeout=15000)
+                if not reply.ok:
+                    return None
+                duration, _ = playlist_info(reply.text(), variant)
+            return duration
+        except (BrowserError, UnicodeError, ValueError):
+            return None
 
     def _browser_stream(self, targets):
         from playwright.sync_api import sync_playwright, Error as BrowserError
@@ -65,6 +101,7 @@ class AV123IE(InfoExtractor):
                     continue
             if browser is None:
                 raise ExtractorError("123AV player requires Microsoft Edge or Google Chrome to be installed.", expected=True)
+            skipped = []
             try:
                 context = browser.new_context()
                 cookies = []
@@ -89,7 +126,7 @@ class AV123IE(InfoExtractor):
                             request_headers = response.request.all_headers()
                             headers = {k: v for k, v in request_headers.items()
                                        if k.lower() in ('referer', 'origin', 'user-agent')}
-                            found.append((response.url, headers))
+                            found.append((response, headers))
 
                     def route_request(route):
                         path = urlparse(route.request.url).path.lower()
@@ -107,8 +144,20 @@ class AV123IE(InfoExtractor):
                             if not found:
                                 continue
                         deadline = time.monotonic() + 20
-                        while not found and time.monotonic() < deadline:
+                        stream, checked = None, 0
+                        while time.monotonic() < deadline:
                             self._check_cancel()
+                            while checked < len(found) and not stream:
+                                response, headers = found[checked]
+                                checked += 1
+                                duration = self._stream_duration(context, response, headers)
+                                if duration is not None and duration >= self._MIN_DURATION:
+                                    stream = response.url, headers
+                                else:
+                                    length = '?' if duration is None else round(duration)
+                                    skipped.append(f'{urlparse(response.url).hostname} {length}s')
+                            if stream:
+                                break
                             # Some HTML5 players wait for an explicit play request.
                             for frame in page.frames:
                                 try:
@@ -116,7 +165,7 @@ class AV123IE(InfoExtractor):
                                 except BrowserError:
                                     pass
                             page.wait_for_timeout(250)
-                        if found:
+                        if stream:
                             # Carry the temporary player's session to yt-dlp, never into persistent browser storage.
                             for item in context.cookies():
                                 self._downloader.cookiejar.set_cookie(http.cookiejar.Cookie(
@@ -124,11 +173,15 @@ class AV123IE(InfoExtractor):
                                     item['domain'].startswith('.'), item['path'], True, item['secure'],
                                     int(item['expires']) if item.get('expires', -1) > 0 else None,
                                     False, None, None, {}))
-                            return found[0]
+                            return stream
                     finally:
                         page.close()
             finally:
                 browser.close()
+        if skipped:
+            raise ExtractorError(
+                f"123AV: 본편을 찾지 못했습니다. 광고나 미리보기로 보이는 짧은 영상만 있어 받지 않았습니다. "
+                f"(페이지 {len(targets)}개 확인, {', '.join(skipped[:6])})", expected=True)
         raise ExtractorError(
             "123AV: Could not find a playable stream. The player may have changed, or the page requires a session. "
             "Check playback in your browser and, if needed, select a cookies.txt file.", expected=True)

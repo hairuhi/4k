@@ -20,6 +20,7 @@ from core import DownloaderCore
 class FixtureIE(AV123IE):
     _VALID_URL = r'http://127\.0\.0\.1:\d+/en/v/(?P<id>fixture)'
     IE_NAME = 'fixture-player'
+    _MIN_DURATION = 3
 
 
 class FixtureCore(DownloaderCore):
@@ -56,12 +57,18 @@ def run():
             subprocess.run([str(ffmpeg), '-hide_banner', '-loglevel', 'error', '-y',
                             '-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=10',
                             '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100',
-                            '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
+                            '-t', '5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
                             str(root / 'source.mp4')], check=True, capture_output=True, creationflags=flags)
             subprocess.run([str(ffmpeg), '-hide_banner', '-loglevel', 'error', '-y',
                             '-i', str(root / 'source.mp4'), '-c', 'copy', '-hls_time', '1',
                             '-hls_list_size', '0', str(root / 'stream.m3u8')],
                            check=True, capture_output=True, creationflags=flags)
+
+            # 본편보다 먼저 불리는 1초짜리 광고
+            subprocess.run([str(ffmpeg), '-hide_banner', '-loglevel', 'error', '-y', '-t', '1',
+                            '-i', str(root / 'source.mp4'), '-c', 'copy', '-hls_list_size', '0', str(root / 'ad.m3u8')],
+                           check=True, capture_output=True, creationflags=flags)
+            (root / 'master.m3u8').write_text('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=200000,RESOLUTION=160x90\nstream.m3u8\n')
 
             class Handler(SimpleHTTPRequestHandler):
                 def log_message(self, *args):
@@ -78,7 +85,7 @@ def run():
                         content = json.dumps({'result': {'watch': [{'url': encoded}]}})
                         content_type = 'application/json'
                     elif self.path == '/player':
-                        content = '<html><script>fetch("/stream.m3u8")</script></html>'
+                        content = '<html><script>fetch("/ad.m3u8").then(() => setTimeout(() => fetch("/master.m3u8"), 1500))</script></html>'
                     elif self.path.endswith(('.m3u8', '.ts')):
                         if 'player_session=fixture' not in self.headers.get('Cookie', '') or not self.headers.get('Referer', '').startswith(base):
                             self.send_error(403, 'Missing player headers/session')
@@ -109,9 +116,11 @@ def run():
                     assert result['success'], result.get('error')
                     files = [p for p in folder.iterdir() if p.suffix in ('.mp4', '.mp3')]
                     assert files, f'{name}: no output media'
-                    probe = subprocess.check_output([str(ffprobe), '-v', 'error', '-show_entries', 'stream=codec_type',
+                    probe = subprocess.check_output([str(ffprobe), '-v', 'error', '-show_entries', 'stream=codec_type:format=duration',
                                                      '-of', 'json', str(files[0])], creationflags=flags)
-                    types = [s['codec_type'] for s in json.loads(probe)['streams']]
+                    media = json.loads(probe)
+                    types = [s['codec_type'] for s in media['streams']]
+                    assert float(media['format']['duration']) > 4, f'{name}: wrong or truncated media'
                     assert 'audio' in types and (mode == 'audio' or 'video' in types), types
                     report['checks'][name] = {'passed': True, 'streams': types, 'bytes': files[0].stat().st_size}
                 cancelled = threading.Event()

@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch, MagicMock
 
 import yt_dlp
-from av123 import AV123IE, WATCH_KEY, decode_watch_url, page_metadata
+from av123 import AV123IE, WATCH_KEY, decode_watch_url, page_metadata, playlist_info
 from core import DownloaderCore
 
 
@@ -30,6 +30,12 @@ class DownloadRegressions(unittest.TestCase):
 
     def test_title_falls_back_to_id(self):
         self.assertEqual(page_metadata('', '123')['title'], '123')
+
+    def test_playlist_duration_and_variant(self):
+        clip = '#EXTM3U\n#EXTINF:6.5,\na.ts\n#EXTINF:4,\nb.ts\n#EXT-X-ENDLIST'
+        self.assertEqual(playlist_info(clip, 'https://a.example/x.m3u8'), (10.5, None))
+        master = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n\nlow/index.m3u8\n'
+        self.assertEqual(playlist_info(master, 'https://a.example/v/x.m3u8'), (0.0, 'https://a.example/v/low/index.m3u8'))
 
     def test_real_host_matching(self):
         core = DownloaderCore()
